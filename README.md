@@ -1,10 +1,29 @@
 # Ham Radio Banner
 
-A small always-on-top desktop banner for your shack. It shows your **callsign**, **UTC time**, **local time** and **live weather**. You can move and resize it.
+A free, always-on-top desktop banner for your shack. It shows your **callsign**, **UTC and local time**, **live weather**, **solar and band conditions**, and **ham radio news** at a glance. It runs on Windows, macOS and Linux.
 
-```
-W1AW   UTC 13:00:36   2026-11-12   New York 08:00:36   WX Albany 51° H:60° L:40°
-```
+![Ham Radio Banner: callsign, UTC and local clocks, weather, a solar/propagation ticker and a news ticker](assets/banner.png)
+
+**Features**
+- **Clocks:** UTC and local time with the date, in big, readable digits.
+- **Weather:** current temperature and conditions (sunny, rain, snow, windy…), today's high/low, and a 24-hour high/low ending at a set time (6:30 AM by default) for daily observations.
+- **Real station readings:** from your nearest NWS station (US), a CWOP/APRS backyard station, Synoptic Data, or **your own** Weather Underground, Ambient or Ecowitt station.
+- **Solar and propagation ticker:** SFI, A/K index, X-ray, solar wind and Bz, HF band conditions day/night, and a VHF outlook (aurora, 6m F2, sporadic-E), from N0NBH/HamQSL and NOAA.
+- **News ticker:** headlines from any RSS feed (ARRL, Newsline and DX-World to start). Click a headline to read the story.
+- **Fits your shack:** stays on top, docks to the top of the screen like a taskbar, shows one banner per monitor, and has adjustable font sizes for every part.
+- **Easy to run:** starts with your computer, updates with one click, and needs no Python or account.
+
+| Download | |
+|---|---|
+| **Windows / macOS / Linux** | [Latest release](../../releases/latest): download the zip for your computer, unzip it, and run **HamRadioBanner** |
+| **Linux (one line)** | `curl -fsSL https://raw.githubusercontent.com/KD2YFY/HamRadioBanner/main/install-linux.sh \| bash` |
+
+<details><summary>Settings window screenshot</summary>
+
+![Settings window](assets/settings.png)
+</details>
+
+Free and open source under the [MIT License](LICENSE). Bug reports and ideas are welcome in [Issues](../../issues).
 
 ---
 
