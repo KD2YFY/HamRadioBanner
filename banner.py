@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QTimeEdit, QWidget,
 )
 
-__version__ = "1.7.1"  # must match the version typed when publishing a release
+__version__ = "1.7.2"  # must match the version typed when publishing a release
 APP_NAME = "HamRadioBanner"
 RELEASES_API = os.environ.get("HAMRADIOBANNER_RELEASES_API",  # override is for testing only
                               "https://api.github.com/repos/KD2YFY/HamRadioBanner/releases/latest")
@@ -363,7 +363,8 @@ def nws_high_low(station, start_utc, end_utc, units):
 
 
 # --- your own weather station -------------------------------------------------------------
-# Each returns {"now": current temp or None, "temps": [readings in the window], "label": text}.
+# Each returns {"now": current temp or None, "temps": [readings in the window],
+# "stamps": [when each reading in the window was taken, epoch seconds], "label": text}.
 # Temperatures come back in the units asked for ("F" or "C").
 
 PWS_SOURCES = {"wu": "Weather Underground", "ambient": "Ambient Weather", "ecowitt": "Ecowitt"}
@@ -381,7 +382,7 @@ def _wu_readings(station, api_key, start_utc, end_utc, offset, units):
     base = "https://api.weather.com/v2/pws"
     u, key = ("e", "imperial") if units == "F" else ("m", "metric")
     common = {"stationId": station, "format": "json", "units": u, "apiKey": api_key, "numericPrecision": "decimal"}
-    temps = []
+    temps, stamps = [], []
     # History is by the station's local date, so ask for each day the window touches.
     day = (start_utc + offset).date()
     while day <= (end_utc + offset).date():
@@ -393,14 +394,17 @@ def _wu_readings(station, api_key, start_utc, end_utc, offset, units):
             when = datetime.fromisoformat(o["obsTimeUtc"].replace("Z", "+00:00"))
             vals = o.get(key) or {}
             if start_utc <= when <= end_utc:
-                temps += [v for v in (vals.get("tempHigh"), vals.get("tempLow")) if v is not None]
+                vals_here = [v for v in (vals.get("tempHigh"), vals.get("tempLow")) if v is not None]
+                temps += vals_here
+                if vals_here:
+                    stamps.append(when.timestamp())
         day += timedelta(days=1)
     now = None
     r = requests.get(f"{base}/observations/current", params=common, timeout=15)
     if r.ok and r.content:
         obs = r.json().get("observations") or [{}]
         now = (obs[0].get(key) or {}).get("temp")
-    return {"now": now, "temps": temps, "label": station}
+    return {"now": now, "temps": temps, "stamps": stamps, "label": station}
 
 
 def _ambient_readings(mac, api_key, app_key, start_utc, end_utc, units):
@@ -422,14 +426,15 @@ def _ambient_readings(mac, api_key, app_key, start_utc, end_utc, units):
     end_ms = int(end_utc.timestamp() * 1000)
     r = requests.get(f"{base}/{dev['macAddress']}", params={**keys, "endDate": end_ms, "limit": 290}, timeout=15)
     r.raise_for_status()
-    temps = []
+    temps, stamps = [], []
     for rec in r.json():
         when = datetime.fromtimestamp(rec.get("dateutc", 0) / 1000, timezone.utc)
         if rec.get("tempf") is not None and start_utc <= when <= end_utc:
             temps.append(_f_to(units, rec["tempf"]))
+            stamps.append(when.timestamp())
     last = (dev.get("lastData") or {}).get("tempf")
     name = (dev.get("info") or {}).get("name") or "Ambient"
-    return {"now": None if last is None else _f_to(units, last), "temps": temps, "label": name}
+    return {"now": None if last is None else _f_to(units, last), "temps": temps, "stamps": stamps, "label": name}
 
 
 def _ecowitt_readings(mac, api_key, app_key, start_utc, end_utc, offset, units):
@@ -449,14 +454,15 @@ def _ecowitt_readings(mac, api_key, app_key, start_utc, end_utc, offset, units):
     if body.get("code") != 0:
         raise ValueError(f"Ecowitt: {body.get('msg', 'error')}")
     series = (((body.get("data") or {}).get("outdoor") or {}).get("temperature") or {}).get("list") or {}
-    temps = [float(v) for ts, v in series.items()
-             if v not in (None, "", "-") and start_utc <= datetime.fromtimestamp(int(ts), timezone.utc) <= end_utc]
+    inside = [(int(ts), float(v)) for ts, v in series.items()
+              if v not in (None, "", "-") and start_utc <= datetime.fromtimestamp(int(ts), timezone.utc) <= end_utc]
+    temps, stamps = [v for _, v in inside], [t for t, _ in inside]
     now = None
     r = requests.get(f"{base}/real_time", params={**common, "call_back": "outdoor"}, timeout=15)
     if r.ok and r.json().get("code") == 0:
         val = ((((r.json().get("data") or {}).get("outdoor") or {}).get("temperature")) or {}).get("value")
         now = float(val) if val not in (None, "") else None
-    return {"now": now, "temps": temps, "label": "Ecowitt"}
+    return {"now": now, "temps": temps, "stamps": stamps, "label": "Ecowitt"}
 
 
 # --- citizen weather stations near you (no station of your own needed) ----------------------
@@ -507,6 +513,15 @@ def _aprs_latest(call, api_key):
     if not entries or entries[0].get("temp") in (None, ""):
         raise ValueError(f"aprs.fi has no temperature reports from {call}")
     return int(entries[0]["time"]), float(entries[0]["temp"])
+
+
+def covers_whole_day(stamps, start, end, max_gap=2 * 3600):
+    """True if readings span the whole window with no gap over 2 hours - otherwise the high or
+    low may have been missed (a brand-new station, or one that was offline for a while)."""
+    if len(stamps) < 12:
+        return False
+    edges = [start] + sorted(stamps) + [end]
+    return max(b - a for a, b in zip(edges, edges[1:])) <= max_gap
 
 
 def _aprs_readings(call, api_key, start_utc, end_utc, units):
@@ -564,11 +579,12 @@ def _synoptic_readings(stid, token, lat, lon, start_utc, end_utc, units):
     values = next((v for k, v in obs.items() if k.startswith("air_temp_set")), [])
     conv = (lambda c: c) if units == "C" else (lambda c: c * 9 / 5 + 32)
     readings = [(datetime.fromisoformat(t.replace("Z", "+00:00")), v) for t, v in zip(times, values) if v is not None]
-    temps = [conv(v) for t, v in readings if start_utc <= t <= end_utc]
+    inside = [(t, v) for t, v in readings if start_utc <= t <= end_utc]
+    temps, stamps = [conv(v) for _, v in inside], [t.timestamp() for t, _ in inside]
     now = None
     if readings and now_utc - readings[-1][0] < timedelta(hours=2):
         now = conv(readings[-1][1])
-    return {"now": now, "temps": temps, "label": stid, "collecting": None}
+    return {"now": now, "temps": temps, "stamps": stamps, "label": stid, "collecting": None}
 
 
 def pws_readings(source, station, api_key, app_key, start_utc, end_utc, offset, units):
@@ -688,12 +704,15 @@ def fetch_weather(location, units, day_end="06:30", source="station", station=""
             if got.get("collecting") is not None:
                 # aprs.fi only gives the latest reading: the banner is still building a day of history.
                 out["source24"], out["collecting"] = f"collecting {tag}", got["collecting"]
-            elif len(got["temps"]) >= 12:
+            elif (covers_whole_day(got["stamps"], to_utc(start).timestamp(), to_utc(end).timestamp())
+                  if "stamps" in got else len(got["temps"]) >= 12):
                 out["hi24"], out["lo24"] = max(got["temps"]), min(got["temps"])
                 out["source24"], out["readings24"] = tag, len(got["temps"])
             else:
-                out["source24"] = "model (no station)"
-                out["station_error"] = f"only {len(got['temps'])} readings in the 24 hours"
+                # The station answered, but its history doesn't cover the whole 24 hours yet
+                # (brand-new, or it was offline for a while): wait rather than show a wrong high/low.
+                out["source24"], out["collecting"] = f"collecting {tag}", ""
+                out["readings24"] = len(got["temps"])
         except Exception as e:
             print(f"Station data unavailable, using model data: {e!r}", file=sys.stderr)
             out["source24"] = "model (no station)"
@@ -2053,8 +2072,17 @@ class SettingsDialog(QDialog):
         if w.get("source24", "").startswith("collecting"):
             if w.get("now_source"):
                 lines.append(f"Current temperature: {round(w['now'])}{unit}")
-            lines.append(f"24-hour high/low: collecting readings ({w.get('collecting', 0)}h of 24 so far). "
-                         "It appears once the banner has a full day of readings.")
+            if w.get("collecting") in (None, ""):
+                h, m = _parse_day_end(self.day_end.time().toString("HH:mm"))
+                ends = f"{(h % 12) or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+                lines.append(f"24-hour high/low: not yet. It needs readings covering the whole 24 hours "
+                             f"ending at {ends}, and this station's history doesn't cover that yet "
+                             f"({w.get('readings24', 0)} readings so far). That's normal for a brand-new "
+                             "station or one that was offline. It appears automatically once a full day "
+                             f"is recorded (after the next {ends} that follows a full day of reporting).")
+            else:
+                lines.append(f"24-hour high/low: collecting readings ({w.get('collecting', 0)}h of 24 so far). "
+                             "It appears once the banner has a full day of readings.")
             QMessageBox.information(self, "Test station", "\n".join(lines))
             return
         if w.get("now_source"):
@@ -2519,8 +2547,10 @@ class Controller(QObject):
             else:
                 tag = f"24h {src}→{ends}"           # real station readings, e.g. KGFL
             if src.startswith("collecting"):
+                hours = w.get("collecting")
+                status = f"collecting ({hours}h of 24)" if hours not in (None, "") else "waiting for a full day"
                 html += (f"<span style='color:#888; font-size:{lbl};'>&nbsp;24h {escape(src.split(' ', 1)[1])}: "
-                         f"collecting ({w.get('collecting', 0)}h of 24)</span>")
+                         f"{status}</span>")
             elif w.get("hi24") is None:
                 html += f"<span style='color:#888; font-size:{lbl};'>24h n/a</span>"
             else:
