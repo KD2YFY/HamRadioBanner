@@ -2,7 +2,8 @@
 
     python tools/make_icons.py OUTPUT_FOLDER
 
-Creates icon.ico (Windows, several sizes), icon.icns (macOS) and icon.png.
+Creates icon.ico (Windows, several sizes), icon.icns (macOS), icon.png, and hicolor/NxN/apps/
+hamradiobanner.png for the Linux packages.
 """
 import os
 import sys
@@ -36,6 +37,11 @@ def main():
                      append_images=[images[s] for s in sizes if s != 256])
     images[1024].save(os.path.join(out, "icon.icns"))
     images[512].save(os.path.join(out, "icon.png"))
+    # Linux menu icons in the standard sizes (used by the .deb/.rpm/Arch packages)
+    for size in (48, 64, 128, 256, 512):
+        folder = os.path.join(out, "hicolor", f"{size}x{size}", "apps")
+        os.makedirs(folder, exist_ok=True)
+        images[size].save(os.path.join(folder, "hamradiobanner.png"))
     print("wrote", sorted(os.listdir(out)))
 
 

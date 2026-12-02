@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QTimeEdit, QWidget,
 )
 
-__version__ = "1.7.2"  # must match the version typed when publishing a release
+__version__ = "1.7.3"  # must match the version typed when publishing a release
 APP_NAME = "HamRadioBanner"
 RELEASES_API = os.environ.get("HAMRADIOBANNER_RELEASES_API",  # override is for testing only
                               "https://api.github.com/repos/KD2YFY/HamRadioBanner/releases/latest")
@@ -65,6 +65,11 @@ DEFAULTS = {
     "auto_update": "no",      # yes = install new versions without asking
     "solar": "no",            # yes = scrolling solar/propagation ticker under the clock
     "ticker_speed": "normal", # slow, normal or fast
+    # Which parts of the solar/propagation ticker to show (comma lists; blank = none)
+    "prop_solar": "yes",      # SFI, SSN, A/K, X-ray, wind, Bz, geomag, noise
+    "prop_hf": "80m-40m,30m-20m,17m-15m,12m-10m",   # HamQSL's HF band groups
+    "prop_vhf": "yes",        # VHF outlook: aurora / 6m F2 / Es season
+    "prop_es": "6m,4m,2m_na,2m_eu,aurora",          # HamQSL sporadic-E and aurora flags
     "rss": "no",              # yes = a scrolling news (RSS/Atom) ticker row
     "rss_feeds": "ARRL | https://www.arrl.org/arrl.rss\nNewsline | https://www.arnewsline.org\n"
                  "DX-World | https://www.dx-world.net",  # one per line: "Name | address" or just an address
@@ -827,12 +832,17 @@ def vhf_status(k, sfi, speed, bz30, aurora_north, kp_fc, is_day, now):
     return "FLAT / TROPO", DIM
 
 
+HF_GROUPS = ["80m-40m", "30m-20m", "17m-15m", "12m-10m"]   # how HamQSL groups the HF bands
+ES_ITEMS = [("6m", "6m Es EU"), ("4m", "4m Es EU"), ("2m_na", "2m Es NA"), ("2m_eu", "2m Es EU"),
+            ("aurora", "Aurora")]
+
+
 def fetch_solar(location=""):
-    """Download the solar/propagation report and return it as coloured ticker HTML."""
+    """Download the solar/propagation report. Returns its pieces as coloured HTML, so the
+    ticker can show just the parts each person wants (see compose_solar)."""
     d = _get_hamqsl()
     t = lambda tag: (d.findtext(tag) or "").strip()
-    sep = " <span style='color:#4a4a5a;'>│</span> "
-    parts = ["<span style='color:#E6A23C;'>☀ SOLAR</span>"]
+    parts = []
 
     sfi, ssn, a, k = _num(t("solarflux")), t("sunspots"), _num(t("aindex")), _num(t("kindex"))
     if sfi is not None:
@@ -865,15 +875,13 @@ def fetch_solar(location=""):
     bands = {}
     for b in d.findall("calculatedconditions/band"):
         bands.setdefault(b.get("name", "?"), {})[b.get("time", "")] = (b.text or "").strip()
-    if bands:
-        color = lambda v: {"good": GOOD, "fair": FAIR, "poor": POOR}.get(v.lower(), DIM)
-        hf = ["<span style='color:#409EFF;'>HF</span> <span style='color:#9aa4b2;'>day/night</span>"]
-        for name, times in bands.items():
-            day, night = times.get("day", "?"), times.get("night", "?")
-            hf.append(f"<span style='color:#9aa4b2;'>{escape(name)}</span> "
-                      f"<span style='color:{color(day)};'>{escape(day)}</span>/"
-                      f"<span style='color:{color(night)};'>{escape(night)}</span>")
-        parts.append(" &nbsp;".join(hf))
+    color = lambda v: {"good": GOOD, "fair": FAIR, "poor": POOR}.get(v.lower(), DIM)
+    hf = {}
+    for name, times in bands.items():
+        day, night = times.get("day", "?"), times.get("night", "?")
+        hf[name.lower()] = (f"<span style='color:#9aa4b2;'>{escape(name)}</span> "
+                            f"<span style='color:{color(day)};'>{escape(day)}</span>/"
+                            f"<span style='color:{color(night)};'>{escape(night)}</span>")
 
     # VHF outlook: aurora (NOAA model + Bz via KD2YFY.net), Kp forecast, 6m F2 / Es season.
     # Each extra source may fail on its own without breaking the ticker.
@@ -907,28 +915,54 @@ def fetch_solar(location=""):
         detail.append(f"Aurora N {int(north)}%")
     if kp_fc:
         detail.append(f"Kp fcst max {kp_fc[0]:.1f} @ {kp_fc[1]:%H}Z")
-    parts.append(f"<span style='color:#409EFF;'>VHF</span> <span style='color:{color};'>{escape(text)}</span>"
-                 + (f" <span style='color:#9aa4b2;'>({escape(' · '.join(detail))})</span>" if detail else ""))
+    vhf_html = (f"<span style='color:#409EFF;'>VHF</span> <span style='color:{color};'>{escape(text)}</span>"
+                + (f" <span style='color:#9aa4b2;'>({escape(' · '.join(detail))})</span>" if detail else ""))
 
     # HamQSL's sporadic-E / aurora flags
-    names = {("vhf-aurora", "northern_hemi"): "Aurora", ("e-skip", "north_america"): "2m Es NA",
-             ("e-skip", "europe"): "2m Es EU", ("e-skip", "europe_6m"): "6m Es EU",
-             ("e-skip", "europe_4m"): "4m Es EU"}
-    vhf = []
+    names = {("vhf-aurora", "northern_hemi"): "aurora", ("e-skip", "north_america"): "2m_na",
+             ("e-skip", "europe"): "2m_eu", ("e-skip", "europe_6m"): "6m", ("e-skip", "europe_4m"): "4m"}
+    labels = dict(ES_ITEMS)
+    es = {}
     for ph in d.findall("calculatedvhfconditions/phenomenon"):
-        key = (ph.get("name", "").lower(), ph.get("location", "").lower())
-        label = names.get(key, f"{ph.get('name', '')} {ph.get('location', '')}".strip())
+        key = names.get((ph.get("name", "").lower(), ph.get("location", "").lower()))
+        if not key:
+            continue
         value = (ph.text or "").strip()
         is_open = value and "closed" not in value.lower()
-        vhf.append(f"<span style='color:#9aa4b2;'>{escape(label)}</span> "
+        es[key] = (f"<span style='color:#9aa4b2;'>{escape(labels[key])}</span> "
                    f"<span style='color:{GOOD if is_open else DIM};'>"
                    f"{escape(value if is_open else 'Closed')}</span>")
-    if vhf:
-        parts.append("<span style='color:#409EFF;'>Es</span> " + " &nbsp;".join(vhf))
 
     updated = t("updated")
-    if updated:
-        parts.append(f"<span style='color:#666;'>Updated {escape(updated)} · N0NBH hamqsl.com</span>")
+    return {"solar": parts, "hf": hf, "vhf": vhf_html, "es": es,
+            "updated": (f"<span style='color:#666;'>Updated {escape(updated)} · N0NBH hamqsl.com</span>"
+                        if updated else "")}
+
+
+def _choice_list(text):
+    return [x.strip().lower() for x in str(text).split(",") if x.strip()]
+
+
+def compose_solar(p, config):
+    """Ticker HTML from fetch_solar()'s pieces, showing only what's ticked in Settings."""
+    sep = " <span style='color:#4a4a5a;'>│</span> "
+    parts = ["<span style='color:#E6A23C;'>☀ SOLAR</span>"]
+    if _yes(config.get("prop_solar")):
+        parts += p["solar"]
+    hf = [p["hf"][b] for b in _choice_list(config.get("prop_hf")) if b in p["hf"]]
+    if hf:
+        parts.append("<span style='color:#409EFF;'>HF</span> <span style='color:#9aa4b2;'>day/night</span> "
+                     + " &nbsp;".join(hf))
+    if _yes(config.get("prop_vhf")):
+        parts.append(p["vhf"])
+    es = [p["es"][k] for k in _choice_list(config.get("prop_es")) if k in p["es"]]
+    if es:
+        parts.append("<span style='color:#409EFF;'>Es</span> " + " &nbsp;".join(es))
+    if len(parts) == 1:
+        return ("<span style='color:#888;'>☀ Nothing selected to show - right-click &gt; Settings &gt; "
+                "Propagation</span>")
+    if p.get("updated"):
+        parts.append(p["updated"])
     return sep.join(parts)
 
 
@@ -1607,7 +1641,9 @@ def create_desktop_shortcut():
         pass
     apps = os.path.join(QStandardPaths.writableLocation(
         QStandardPaths.StandardLocation.ApplicationsLocation), "hamradiobanner.desktop")
-    try:  # also list it in the applications menu
+    try:  # also list it in the applications menu (a .deb/.rpm/Arch package already does that)
+        if os.path.exists("/usr/share/applications/hamradiobanner.desktop"):
+            return link
         os.makedirs(os.path.dirname(apps), exist_ok=True)
         with open(apps, "w", encoding="utf-8") as f:
             f.write(entry)
@@ -1932,6 +1968,43 @@ class SettingsDialog(QDialog):
         self.ticker_speed.setEnabled(self.solar.isChecked())
         prop.addRow("Ticker speed:", self.ticker_speed)
 
+        # Pick what scrolls: e.g. an HF-only operator can drop the VHF/Es items.
+        self.prop_solar = QCheckBox("Solar numbers (SFI, sunspots, A/K, X-ray, wind, Bz, noise)")
+        self.prop_solar.setChecked(_yes(config.get("prop_solar")))
+        prop.addRow("Show:", self.prop_solar)
+        hf_row, chosen = QHBoxLayout(), _choice_list(config.get("prop_hf"))
+        hf_row.setSpacing(22)
+        self.prop_hf = {}
+        for band in HF_GROUPS:
+            box = QCheckBox(band.replace("m-", "–").replace("m", "") + "m")  # "80–40m"
+            box.setChecked(band in chosen)
+            self.prop_hf[band] = box
+            hf_row.addWidget(box)
+        hf_row.addStretch(1)
+        prop.addRow("HF bands:", hf_row)
+        self.prop_vhf = QCheckBox("VHF outlook (aurora watch, 6m F2, sporadic-E season)")
+        self.prop_vhf.setChecked(_yes(config.get("prop_vhf")))
+        prop.addRow("VHF:", self.prop_vhf)
+        es_row, chosen = QHBoxLayout(), _choice_list(config.get("prop_es"))
+        es_row.setSpacing(22)
+        self.prop_es = {}
+        for key, label in ES_ITEMS:
+            box = QCheckBox(label.replace(" Es", "").replace(" EU", " EU").replace(" NA", " NA"))
+            box.setChecked(key in chosen)
+            self.prop_es[key] = box
+            es_row.addWidget(box)
+        es_row.addStretch(1)
+        prop.addRow("Es / aurora:", es_row)
+        band_note = QLabel("HamQSL rates HF in these four groups (there's no 160m rating). Untick what you "
+                           "don't operate and only the rest scrolls.")
+        band_note.setWordWrap(True)
+        band_note.setStyleSheet("color: #9aa4b2; font-size: 11px;")
+        prop.addRow("", band_note)
+        prop_boxes = [self.prop_solar, self.prop_vhf, *self.prop_hf.values(), *self.prop_es.values()]
+        for w in prop_boxes:
+            w.setEnabled(self.solar.isChecked())
+            self.solar.toggled.connect(w.setEnabled)
+
         from PyQt6.QtWidgets import QPlainTextEdit
         self.rss = QCheckBox("Show news ticker")
         self.rss.setChecked(_yes(config.get("rss")))
@@ -2186,6 +2259,10 @@ class SettingsDialog(QDialog):
         self.config.set("dock", "yes" if self.dock.isChecked() else "no")
         self.config.set("solar", "yes" if self.solar.isChecked() else "no")
         self.config.set("ticker_speed", self.ticker_speed.currentText().lower())
+        self.config.set("prop_solar", "yes" if self.prop_solar.isChecked() else "no")
+        self.config.set("prop_hf", ",".join(b for b, box in self.prop_hf.items() if box.isChecked()))
+        self.config.set("prop_vhf", "yes" if self.prop_vhf.isChecked() else "no")
+        self.config.set("prop_es", ",".join(k for k, box in self.prop_es.items() if box.isChecked()))
         self.config.set("rss", "yes" if self.rss.isChecked() else "no")
         feeds = "\n".join(l.strip() for l in self.rss_feeds.toPlainText().splitlines() if l.strip())
         self.config.set("rss_feeds", feeds)
@@ -2221,7 +2298,7 @@ class Controller(QObject):
     """Holds the settings, clock, weather and update state shared by every banner."""
     changed = pyqtSignal()
     _weather_ready = pyqtSignal(object)
-    _solar_ready = pyqtSignal(str)
+    _solar_ready = pyqtSignal(object)
     _news_ready = pyqtSignal(str)
     _update_found = pyqtSignal(dict)
     _manual_check_done = pyqtSignal(object, object)
@@ -2282,7 +2359,8 @@ class Controller(QObject):
         self.weather_timer = QTimer(self)
         self.weather_timer.timeout.connect(self.get_weather)
         # Solar data changes every few hours at the source; hourly is plenty.
-        self.solar_html = "<span style='color:#888;'>☀ Loading solar &amp; band conditions…</span>"
+        self.solar_parts = None   # pieces from fetch_solar(); shown per the Propagation settings
+        self.solar_msg = "<span style='color:#888;'>☀ Loading solar &amp; band conditions…</span>"
         self._solar_fetching = False
         self._solar_ready.connect(self._on_solar)
         self.solar_timer = QTimer(self)
@@ -2567,7 +2645,7 @@ class Controller(QObject):
 
         def work():
             try:
-                html = fetch_solar(location)
+                html = fetch_solar(location)  # a dict of pieces, or an error message below
             except Exception as e:
                 print(f"Solar data error: {e!r}", file=sys.stderr)
                 html = ("<span style='color:#888;'>☀ Solar &amp; band conditions unavailable - "
@@ -2578,10 +2656,12 @@ class Controller(QObject):
 
     def _on_solar(self, html):
         self._solar_fetching = False
-        if "unavailable" in html and "SFI" not in self.solar_html:
-            QTimer.singleShot(10 * 60 * 1000, self.get_solar)  # retry sooner after a failure
-        if "unavailable" not in html or "SFI" not in self.solar_html:
-            self.solar_html = html  # keep the last good report if a refresh fails
+        if isinstance(html, dict):
+            self.solar_parts = html
+        else:  # failed: keep the last good report, and retry sooner if there isn't one
+            self.solar_msg = html
+            if self.solar_parts is None:
+                QTimer.singleShot(10 * 60 * 1000, self.get_solar)
         self.changed.emit()
 
     def get_news(self):
@@ -2995,7 +3075,8 @@ class Banner(QWidget):
                 QTimer.singleShot(0, self._redock)  # the bar's height changed
         if show_solar:
             self.ticker.set_speed(c.config.get("ticker_speed").lower())
-            self.ticker.set_html(c.solar_html, self.ticker_font(c.font_pt("ticker")))
+            html = compose_solar(c.solar_parts, c.config) if c.solar_parts else c.solar_msg
+            self.ticker.set_html(html, self.ticker_font(c.font_pt("ticker")))
         show_news = _yes(c.config.get("rss"))
         if self.news.isVisibleTo(self) != show_news:
             self.news.setVisible(show_news)

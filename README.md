@@ -16,7 +16,7 @@ A free, always-on-top desktop banner for your shack. It shows your **callsign**,
 | Download | |
 |---|---|
 | **Windows / macOS / Linux** | [Latest release](../../releases/latest): download the zip for your computer, unzip it, and run **HamRadioBanner** |
-| **Linux (one line)** | `curl -fsSL https://raw.githubusercontent.com/KD2YFY/HamRadioBanner/main/install-linux.sh \| bash` |
+| **Linux** | `.deb` (Mint/Ubuntu/Debian), `.rpm` (Fedora) and Arch packages on the [latest release](../../releases/latest) |
 
 <details><summary>Settings window screenshot</summary>
 
@@ -46,17 +46,40 @@ No downloads on the Releases page yet? Use Option B for now.
 >
 > If macOS says the app **"is damaged and can't be opened"**, open Terminal and run `xattr -dr com.apple.quarantine /Applications/HamRadioBanner.app`, then open it again. The banner's icon appears in the menu bar at the top right.
 
-### Linux: one-line install
+### Linux: install the package (recommended)
 
-Open a terminal and paste:
+Download the package for your distribution from the [latest release](../../releases/latest) and install it like any other app:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/KD2YFY/HamRadioBanner/main/install-linux.sh | bash
-```
+| Distribution | File | Install |
+|---|---|---|
+| **Linux Mint, Ubuntu, Debian** | `hamradiobanner_…_amd64.deb` | Double-click it, or `sudo apt install ./hamradiobanner_*_amd64.deb` |
+| **Fedora** | `hamradiobanner-….x86_64.rpm` | `sudo dnf install ./hamradiobanner-*.x86_64.rpm` |
+| **Arch** | `hamradiobanner-…-x86_64.pkg.tar.zst` | `sudo pacman -U hamradiobanner-*-x86_64.pkg.tar.zst` |
 
-This downloads the latest version into `~/.local/share/HamRadioBanner` and installs the one small system library it needs (it may ask for your password). Then it starts the banner, which adds a desktop shortcut and an applications-menu entry. Run the same command again any time to reinstall; your settings are kept. It works on 64-bit PCs with Linux Mint 21 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, current Fedora, and Arch. It adds **Ham Radio Banner** to your applications menu and desktop. The program itself lives in a hidden folder, which you can see with Ctrl+H in the file manager, but you shouldn't need to go there. On a Raspberry Pi, use Option C.
+**Ham Radio Banner** appears in your applications menu, and you can also run `hamradiobanner` from a terminal. Remove it through your package manager as usual (e.g. `sudo apt remove hamradiobanner`). To update, install the newer package the same way. The banner tells you when one is out.
+
+The packages run on 64-bit PCs with Linux Mint 21 or newer, Ubuntu 22.04 or newer, Debian 12 or newer, current Fedora, and Arch. On a Raspberry Pi, use Option C.
 
 On Wayland desktops (the default on newer Ubuntu and Fedora), the banner runs through XWayland so that it can stay on top, remember its position and dock.
+
+<details><summary>Alternative: install script (no root needed, updates itself)</summary>
+
+The script installs into your home folder (`~/.local/share/HamRadioBanner`) instead of system-wide, adds a menu entry and desktop icon, and the banner can then update itself with one click. To read the script before running it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/KD2YFY/HamRadioBanner/main/install-linux.sh
+```
+
+```bash
+less install-linux.sh
+```
+
+```bash
+bash install-linux.sh
+```
+
+If you used the script before and switch to a package, remove the old copy first with `rm -rf ~/.local/share/HamRadioBanner ~/.local/share/applications/hamradiobanner.desktop`.
+</details>
 
 ### Option B: Double-click launcher (needs Python 3.9+)
 
@@ -144,6 +167,7 @@ All settings can be changed from **Right-click → Settings…**, organized in t
 - **Install updates automatically:** install new versions without asking. See [Updating](#updating).
 - **Show solar & band conditions ticker:** off by default. When ticked, a second line scrolls under the clock. It shows SFI, sunspots, A and K index, X-ray, solar wind, Bz, geomagnetic field and noise. It also shows HF band conditions for day and night, and a VHF outlook: Aurora Likely or Watch, Possible 6m F2, E-skip Season, or Flat/Tropo. The VHF outlook is based on NOAA's aurora model, the 30-minute Bz and the Kp forecast, plus HamQSL's sporadic-E flags. Colors run green (good), yellow (fair) and red (poor). The data refreshes hourly.
 - **Ticker speed:** Slow, Normal or Fast.
+- **Choose what the propagation ticker shows** (Propagation tab): the solar numbers, each HF band group (80–40m, 30–20m, 17–15m, 12–10m), the VHF outlook, and each sporadic-E or aurora item (6m, 4m, 2m, aurora). Untick the bands you don't operate, and only the rest scrolls. HamQSL rates HF in those four groups, so there's no separate 160m rating.
 - **News ticker (News tab):** a second scrolling row with headlines from news feeds (RSS or Atom). It's off by default.
   - **Feeds:** put one per line. A website's normal address works too, since the banner finds the feed the site advertises. You can put a short name first: `ARRL | https://www.arrl.org/arrl.rss`.
   - **Starter feeds:** ARRL, Amateur Radio Newsline and DX-World are filled in. Delete them or add your own: local news, your club's site, NWS alerts, anything with a feed.
