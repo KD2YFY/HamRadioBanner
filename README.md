@@ -78,7 +78,7 @@ less install-linux.sh
 bash install-linux.sh
 ```
 
-If you used the script before and switch to a package, remove the old copy first with `rm -rf ~/.local/share/HamRadioBanner ~/.local/share/applications/hamradiobanner.desktop`.
+If you used the script before and switch to a package, remove the old copy first (see [Uninstall](#uninstall)).
 </details>
 
 ### Option B: Double-click launcher (needs Python 3.9+)
@@ -190,6 +190,38 @@ The banner checks for a new version once a day. To check right away, use **Right
 If the banner can't update itself, the menu shows **Download update…** instead and opens the Releases page. Download the new zip and unzip it over your old folder. This happens when the program is in a protected folder, or on a Mac when the app is still in Downloads (move it to Applications). If you installed with pipx, run `pipx upgrade hamradiobanner`.
 
 > Versions before 1.2.0 can't install updates themselves. Download 1.2.0 by hand once, and later versions will update themselves.
+
+## Uninstall
+
+First, so nothing is left starting at login: **right-click the banner → Settings → General**, untick **Start when the computer starts**, click **Save**, then **right-click → Quit**. After that:
+
+**Windows:** delete the `HamRadioBanner` folder you unzipped (your settings are inside it) and the **Ham Radio Banner** shortcut on your desktop.
+
+**macOS:** drag **HamRadioBanner** from Applications to the Trash and delete the shortcut on your desktop. To remove your settings too:
+
+```bash
+rm -rf ~/Library/Preferences/HamRadioBanner
+```
+
+**Linux, installed from a package:** remove it with your package manager:
+
+```bash
+sudo apt remove hamradiobanner
+```
+
+On Fedora use `sudo dnf remove hamradiobanner`, and on Arch use `sudo pacman -R hamradiobanner`. Then delete the desktop icon if you have one. To remove your settings too:
+
+```bash
+rm -rf ~/.config/HamRadioBanner
+```
+
+**Linux, installed with the script:** this removes the program, its settings, the menu entry, the icon and the start-at-login entry:
+
+```bash
+rm -rf ~/.local/share/HamRadioBanner ~/.local/share/applications/hamradiobanner.desktop ~/.local/share/icons/hamradiobanner.png ~/.config/autostart/hamradiobanner.desktop
+```
+
+Then delete the **Ham Radio Banner** icon on your desktop. If you're switching from the script to a package, run the same command first, so you don't end up with two menu entries.
 
 ## Credits
 
