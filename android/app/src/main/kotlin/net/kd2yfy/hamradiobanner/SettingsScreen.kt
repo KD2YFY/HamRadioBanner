@@ -130,6 +130,7 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Toggle("Solar & band conditions ticker", p.showSolar) { p = p.copy(showSolar = it) }
         if (p.showSolar) {
             Check("Solar numbers (SFI, A/K, X-ray, wind, Bz…)", p.propSolar) { p = p.copy(propSolar = it) }
+            Check("VHF outlook (aurora watch, 6m F2, sporadic-E season)", p.propVhf) { p = p.copy(propVhf = it) }
             Text("HF bands", color = Muted, fontSize = 13.sp)
             FlowRow { HF_GROUPS.forEach { b ->
                 Check(b.replace("m-", "–"), b in p.propHf) { on -> p = p.copy(propHf = if (on) p.propHf + b else p.propHf - b) }

@@ -67,6 +67,7 @@ val Dim = Color(0xFF888888)
 
 fun ratingColor(r: Rating) = when (r) {
     Rating.GOOD -> Green; Rating.FAIR -> Amber; Rating.POOR -> Red; Rating.DIM -> Dim; Rating.PLAIN -> Color.White
+    Rating.AURORA -> Color(0xFFC084FC); Rating.AURORA_WATCH -> Color(0xFFD8B4FE); Rating.ES_SEASON -> Color(0xFFFDE047)
 }
 
 private val HMS = DateTimeFormatter.ofPattern("HH:mm:ss")

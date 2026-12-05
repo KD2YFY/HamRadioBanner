@@ -91,17 +91,19 @@ class SolarTest {
 
     @Test fun hfOnlySelection() {
         val r = parseSolar(xml)
-        val text = solarSegments(r, PropChoice(solar = false, hf = setOf("80m-40m", "30m-20m"), es = emptySet()))
+        val text = solarSegments(r, PropChoice(solar = false, vhf = false, hf = setOf("80m-40m", "30m-20m"), es = emptySet()))
             .flatten().joinToString(" ") { it.text }
         assertTrue("80m-40m" in text && "30m-20m" in text)
         assertTrue("17m-15m" !in text && "Es" !in text && "SFI" !in text)
-        assertTrue(solarSegments(r, PropChoice(false, emptySet(), emptySet())).isEmpty())
+        assertTrue(solarSegments(r, PropChoice(solar = false, vhf = false, hf = emptySet(), es = emptySet())).isEmpty())
     }
 
     @Test fun fallsBackToHamqsl() {
         val web = FakeWeb(mapOf("https://www.hamqsl.com" to String(xml)))
-        assertEquals("142", fetchSolar(web).solar.first().value)
-        assertEquals(SOLAR_URLS, web.asked)
+        val r = fetchSolar(web)
+        assertEquals("142", r.solar.first().value)
+        assertEquals(SOLAR_URLS, web.asked.take(2))         // tried KD2YFY.net first, then HamQSL
+        assertTrue(r.vhf != null)                           // aurora/Kp sources failing doesn't lose the outlook
     }
 }
 
@@ -129,5 +131,51 @@ class NewsTest {
         val news = fetchNews("ARRL | https://www.arrl.org/arrl.rss\nwww.dx-world.net\nBroken | https://nope.example/rss\n# comment", 2, web)
         assertEquals(listOf("ARRL", "DX-World", "ARRL"), news.headlines.map { it.source })
         assertEquals(listOf("Broken: couldn't load"), news.errors)
+    }
+}
+
+class VhfTest {
+    private val nov = java.time.ZonedDateTime.parse("2026-11-14T15:00:00Z")
+    private val june = java.time.ZonedDateTime.parse("2026-06-10T15:00:00Z")
+
+    @Test fun rulesMatchTheDesktopAndWebsite() {
+        fun st(k: Double, sfi: Double, bz: Double?, north: Double?, fc: Double?, day: Boolean, at: java.time.ZonedDateTime) =
+            vhfStatus(k, sfi, 400.0, bz, north, fc, day, at).first.substringBefore(" -")
+        assertEquals("AURORA LIKELY", st(6.0, 100.0, null, null, null, true, nov))
+        assertEquals("AURORA WATCH", st(2.0, 100.0, -6.3, 7.0, 4.7, true, nov))
+        assertEquals("POSSIBLE 6M F2", st(2.0, 160.0, null, 0.0, null, true, nov))
+        assertEquals("FLAT / TROPO", st(2.0, 160.0, null, 0.0, null, false, nov))
+        assertEquals("E-SKIP SEASON", st(2.0, 100.0, null, 0.0, null, true, june))
+        assertEquals("AURORA LIKELY", st(5.0, 100.0, -11.0, 0.0, null, true, nov))
+    }
+
+    @Test fun sunIsUpAtNoonAndDownAtMidnight() {
+        // Warrensburg NY: noon local = 17:00 UTC in November
+        assertTrue(sunElevation(java.time.ZonedDateTime.parse("2026-11-14T17:00:00Z"), 43.5, -73.77) > 20)
+        assertTrue(sunElevation(java.time.ZonedDateTime.parse("2026-11-15T05:00:00Z"), 43.5, -73.77) < -20)
+    }
+
+    @Test fun outlookFromAuroraAndKpForecast() {
+        val now = java.time.ZonedDateTime.parse("2026-11-14T15:00:00Z")
+        val kp = """[["time_tag","kp","observed","noaa_scale"],["2026-11-14 18:00:00","3.33","predicted",null],
+            ["2026-11-15 00:00:00","4.67","predicted",null],["2026-11-16 12:00:00","7.00","predicted",null],
+            ["2026-11-14 12:00:00","2.00","observed",null]]"""
+        val web = Fetcher { url, _ ->
+            val body = when {
+                url.startsWith(AURORA_URL) -> """{"aurora":{"north":7,"overhead":1},"bz30":{"avg":-6.3}}"""
+                url == KP_FORECAST_URL -> kp
+                else -> "{}"
+            }
+            Response(url, 200, body.toByteArray())
+        }
+        val report = SolarReport(emptyList(), emptyList(), emptyMap(), "", sfi = 142.0, kIndex = 2.0, wind = 412.0)
+        val v = fetchVhfOutlook(report, Place(43.5, -73.77, "W"), web, now)
+        assertEquals("AURORA WATCH - monitor 6m/2m to the north", v.text)
+        assertEquals(Rating.AURORA_WATCH, v.rating)
+        assertEquals("Kp 2.0 · Bz 30m avg -6.3 nT · Aurora N 7% · Kp fcst max 4.7 @ 00Z", v.detail)
+        val shown = solarSegments(report.copy(vhf = v), PropChoice(solar = false, hf = emptySet(), es = emptySet()))
+            .flatten().joinToString(" ") { it.text }
+        assertTrue(shown.startsWith("VHF AURORA WATCH"))
+        assertTrue(solarSegments(report.copy(vhf = v), PropChoice(solar = false, vhf = false, hf = emptySet(), es = emptySet())).isEmpty())
     }
 }

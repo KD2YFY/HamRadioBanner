@@ -58,9 +58,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAprsSampler()
-        loop({ p -> if (p.showSolar) Unit else null }, 60) {
+        loop({ p -> if (p.showSolar) p.location to p.propVhf else null }, 60) { (loc, vhf) ->
             try {
-                solar.value = Loaded(fetchSolar())
+                // The VHF outlook uses your location (aurora chance overhead/north, day or night).
+                val place = if (vhf) runCatching { findPlace(loc) }.getOrNull() else null
+                solar.value = Loaded(fetchSolar(place = place, withVhf = vhf))
             } catch (e: Exception) {
                 solar.value = solar.value.copy(message = "Solar & band conditions unavailable - will retry")
             }

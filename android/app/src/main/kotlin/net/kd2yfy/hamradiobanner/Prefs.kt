@@ -35,6 +35,7 @@ data class Prefs(
     val stationCurrent: Boolean = true,
     val showSolar: Boolean = true,
     val propSolar: Boolean = true,
+    val propVhf: Boolean = true,
     val propHf: Set<String> = HF_GROUPS.toSet(),
     val propEs: Set<String> = ES_ITEMS.map { it.first }.toSet(),
     val showNews: Boolean = true,
@@ -44,7 +45,7 @@ data class Prefs(
     val keepScreenOn: Boolean = true,
     val firstRun: Boolean = true,
 ) {
-    val propChoice get() = PropChoice(propSolar, propHf, propEs)
+    val propChoice get() = PropChoice(solar = propSolar, vhf = propVhf, hf = propHf, es = propEs)
     fun stationSettings(history: java.io.File?) = StationSettings(StationSource.of(stationSource), station.trim(),
         apiKey.trim(), appKey.trim(), stationCurrent, history)
 }
@@ -65,6 +66,7 @@ private object K {
     val stationCurrent = booleanPreferencesKey("station_current")
     val showSolar = booleanPreferencesKey("solar")
     val propSolar = booleanPreferencesKey("prop_solar")
+    val propVhf = booleanPreferencesKey("prop_vhf")
     val propHf = stringSetPreferencesKey("prop_hf")
     val propEs = stringSetPreferencesKey("prop_es")
     val showNews = booleanPreferencesKey("rss")
@@ -93,6 +95,7 @@ fun Preferences.toPrefs(): Prefs {
         stationCurrent = this[K.stationCurrent] ?: d.stationCurrent,
         showSolar = this[K.showSolar] ?: d.showSolar,
         propSolar = this[K.propSolar] ?: d.propSolar,
+        propVhf = this[K.propVhf] ?: d.propVhf,
         propHf = this[K.propHf] ?: d.propHf,
         propEs = this[K.propEs] ?: d.propEs,
         showNews = this[K.showNews] ?: d.showNews,
@@ -121,6 +124,7 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.stationCurrent] = p.stationCurrent
         it[K.showSolar] = p.showSolar
         it[K.propSolar] = p.propSolar
+        it[K.propVhf] = p.propVhf
         it[K.propHf] = p.propHf
         it[K.propEs] = p.propEs
         it[K.showNews] = p.showNews

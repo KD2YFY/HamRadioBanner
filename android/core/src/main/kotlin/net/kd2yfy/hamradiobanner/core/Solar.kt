@@ -1,7 +1,8 @@
 package net.kd2yfy.hamradiobanner.core
 
-/** How good a value is, for colouring: green / yellow / red, grey for "closed", white plain. */
-enum class Rating { GOOD, FAIR, POOR, DIM, PLAIN }
+/** How good a value is, for colouring: green / yellow / red, grey for "closed", white plain;
+ *  purple shades for aurora and yellow for sporadic-E season (VHF outlook). */
+enum class Rating { GOOD, FAIR, POOR, DIM, PLAIN, AURORA, AURORA_WATCH, ES_SEASON }
 
 data class Reading(val label: String, val value: String, val rating: Rating)
 
@@ -13,6 +14,10 @@ data class SolarReport(
     val hf: List<HfBand>,           // 80m-40m ... 12m-10m, day/night
     val es: Map<String, Reading>,   // 6m, 4m, 2m_na, 2m_eu, aurora
     val updated: String,
+    val sfi: Double? = null,
+    val kIndex: Double? = null,
+    val wind: Double? = null,
+    val vhf: VhfOutlook? = null,     // filled in by fetchSolar when a place is known
 )
 
 val HF_GROUPS = listOf("80m-40m", "30m-20m", "17m-15m", "12m-10m")
@@ -22,12 +27,15 @@ val ES_ITEMS = listOf("6m" to "6m Es EU", "4m" to "4m Es EU", "2m_na" to "2m Es 
 // KD2YFY.net keeps an edge-cached copy (kinder to HamQSL); HamQSL itself is the fallback.
 val SOLAR_URLS = listOf("https://kd2yfy.net/api/hamqsl", "https://www.hamqsl.com/solarxml.php")
 
-fun fetchSolar(fetch: Fetcher = Http): SolarReport {
+fun fetchSolar(fetch: Fetcher = Http, place: Place? = null, withVhf: Boolean = true): SolarReport {
     var last: Exception? = null
     for (url in SOLAR_URLS) {
         try {
             val r = fetch.get(url, emptyMap())
-            if (r.ok) return parseSolar(r.body)
+            if (r.ok) {
+                val report = parseSolar(r.body)
+                return if (withVhf) report.copy(vhf = fetchVhfOutlook(report, place, fetch)) else report
+            }
             last = java.io.IOException("HTTP ${r.code} from $url")
         } catch (e: Exception) {
             last = e
@@ -79,12 +87,13 @@ fun parseSolar(xml: ByteArray): SolarReport {
         val open = value.isNotEmpty() && "closed" !in value.lowercase()
         es[key] = Reading(labels.getValue(key), if (open) value else "Closed", if (open) Rating.GOOD else Rating.DIM)
     }
-    return SolarReport(out, hf, es, t("updated"))
+    return SolarReport(out, hf, es, t("updated"), num("solarflux"), num("kindex"), num("solarwind"))
 }
 
 /** Which parts of the propagation ticker to show (matches the desktop app's settings). */
 data class PropChoice(
     val solar: Boolean = true,
+    val vhf: Boolean = true,
     val hf: Set<String> = HF_GROUPS.toSet(),
     val es: Set<String> = ES_ITEMS.map { it.first }.toSet(),
 )
@@ -102,6 +111,10 @@ fun solarSegments(r: SolarReport, choice: PropChoice): List<List<Segment>> {
             listOf(Segment(it.label, Rating.PLAIN, true), Segment(it.day.value, it.day.rating), Segment("/", Rating.DIM),
                 Segment(it.night.value, it.night.rating))
         }
+    }
+    if (choice.vhf) r.vhf?.let { v ->
+        groups += listOfNotNull(Segment("VHF", Rating.PLAIN, true), Segment(v.text, v.rating),
+            v.detail.takeIf { it.isNotEmpty() }?.let { Segment("($it)", Rating.DIM) })
     }
     val es = ES_ITEMS.mapNotNull { (k, _) -> if (k in choice.es) r.es[k] else null }
     if (es.isNotEmpty()) groups += listOf(Segment("Es", Rating.PLAIN, true)) + es.flatMap {
