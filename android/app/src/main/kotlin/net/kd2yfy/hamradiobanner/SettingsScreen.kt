@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import java.io.File
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -63,7 +64,8 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Unit)?, onTest: (Prefs) -> String,
-                   backgroundFile: File, installedVersion: String, loadReleases: () -> List<Release>) {
+                   backgroundFile: File, installedVersion: String, loadReleases: () -> List<Release>,
+                   onInstall: (Release) -> Unit) {
     var p by remember { mutableStateOf(initial) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
@@ -84,20 +86,25 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
             if (ok) p = p.copy(bgImage = System.currentTimeMillis())
         }
     }
+    val updating by Updater.status.collectAsStateWithLifecycle()
+    UpdateProblems(updating)
     if (showReleases) {
         AlertDialog(onDismissRequest = { showReleases = false }, title = { Text("Available versions") },
             confirmButton = { TextButton(onClick = { showReleases = false }) { Text("Close") } },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tap a version to download it; your browser then offers to install it. To go back to an " +
-                        "older version, uninstall the app first (Android doesn't allow installing an older version over a newer one).",
+                    Text("Tap a newer version to install it. To go back to an older version, uninstall the app " +
+                        "first (Android doesn't allow installing an older version over a newer one) - tapping one downloads it.",
                         color = Muted, fontSize = 12.sp)
                     when {
                         releasesError -> Text("Couldn't reach GitHub to list versions.", color = Dim)
                         releases == null -> Text("Loading…", color = Dim)
                         else -> releases!!.filter { it.apk.isNotEmpty() }.forEach { r ->
                             val mine = compareVersions(r.version, installedVersion) == 0
-                            Column(Modifier.fillMaxWidth().clickable(enabled = !mine) { runCatching { uriHandler.openUri(r.apk) } }
+                            val newer = compareVersions(r.version, installedVersion) > 0
+                            Column(Modifier.fillMaxWidth().clickable(enabled = !mine) {
+                                if (newer) { showReleases = false; onInstall(r) } else runCatching { uriHandler.openUri(r.apk) }
+                            }
                                 .padding(vertical = 4.dp)) {
                                 Text(r.version + if (r.prerelease) "  (test version)" else "", color = if (mine) Muted else Color.White,
                                     fontWeight = FontWeight.Bold)
@@ -233,6 +240,9 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
 
         Section("Updates")
         Text("Version $installedVersion", color = Color.White)
+        Toggle("Install updates automatically", p.autoUpdate) { p = p.copy(autoUpdate = it) }
+        Text("On Android 12 and newer, updates install by themselves after the first one; older Android asks " +
+            "you to tap Update. The app closes for a moment while it updates.", color = Muted, fontSize = 12.sp)
         Toggle("Also tell me about test versions (pre-releases)", p.betaUpdates) { p = p.copy(betaUpdates = it) }
         OutlinedButton(onClick = {
             showReleases = true; releases = null; releasesError = false

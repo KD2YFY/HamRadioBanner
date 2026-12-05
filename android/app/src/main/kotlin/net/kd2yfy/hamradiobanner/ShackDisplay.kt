@@ -123,11 +123,14 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                 Text(p.callsign, color = Amber, fontSize = s(1.6f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.weight(1f))
                 Text(local.format(DATE), color = Dim, fontSize = s(0.8f), fontFamily = FontFamily.Monospace)
+                val updating by Updater.status.collectAsStateWithLifecycle()
                 update?.let { u ->
-                    TextButton(onClick = { runCatching { uriHandler.openUri(u.apk.ifEmpty { u.page }) } }) {
-                        Text("⬆ Update ${u.version}", color = Amber, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { if (u.apk.isNotEmpty()) vm.installUpdate(u) else runCatching { uriHandler.openUri(u.page) } }) {
+                        Text(updating?.takeIf { it != PERMISSION_NEEDED && !it.startsWith("Update failed") } ?: "⬆ Update ${u.version}",
+                            color = Amber, fontWeight = FontWeight.Bold)
                     }
                 }
+                UpdateProblems(updating)
                 IconButton(onClick = { vm.refreshAll() }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Muted) }
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings", tint = Muted) }
             }
@@ -185,6 +188,23 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+/** Explains what to do if an update couldn't install, or asks for the install permission. */
+@Composable
+fun UpdateProblems(status: String?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    when {
+        status == PERMISSION_NEEDED -> AlertDialog(onDismissRequest = { Updater.status.value = null },
+            title = { Text("Allow updates") },
+            text = { Text("To update itself, Ham Radio Banner needs your OK to install apps. On the next screen, " +
+                "switch on \"Allow from this source\", then come back and tap Update again.") },
+            confirmButton = { TextButton(onClick = { Updater.status.value = null; ctx.startActivity(Updater.permissionIntent(ctx)) }) { Text("Open settings") } },
+            dismissButton = { TextButton(onClick = { Updater.status.value = null }) { Text("Not now") } })
+        status != null && status.startsWith("Update failed") -> AlertDialog(onDismissRequest = { Updater.status.value = null },
+            title = { Text("Update") }, text = { Text(status) },
+            confirmButton = { TextButton(onClick = { Updater.status.value = null }) { Text("OK") } })
     }
 }
 

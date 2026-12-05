@@ -58,7 +58,8 @@ class MainActivity : ComponentActivity() {
                 onCancel = if (p.firstRun) null else ({ showSettings = false }),
                 onTest = { draft -> vm.testStation(draft) },
                 backgroundFile = vm.backgroundFile, installedVersion = vm.installedVersion,
-                loadReleases = { net.kd2yfy.hamradiobanner.core.fetchReleases() })
+                loadReleases = { net.kd2yfy.hamradiobanner.core.fetchReleases() },
+                onInstall = { r -> vm.installUpdate(r) })
         } else {
             ShackDisplay(vm, p, onSettings = { showSettings = true })
         }

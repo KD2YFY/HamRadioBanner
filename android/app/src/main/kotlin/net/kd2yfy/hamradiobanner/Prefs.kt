@@ -48,6 +48,7 @@ data class Prefs(
     val bgDim: Float = 0.45f,                // how much to darken a picture so text stays readable
     val tickerOpacity: Float = 0.85f,        // how solid the band behind the tickers is
     val betaUpdates: Boolean = false,        // also tell me about test versions
+    val autoUpdate: Boolean = true,          // install new versions without asking (where Android allows)
     val firstRun: Boolean = true,
 ) {
     val propChoice get() = PropChoice(solar = propSolar, vhf = propVhf, hf = propHf, es = propEs)
@@ -84,6 +85,7 @@ private object K {
     val bgDim = floatPreferencesKey("bg_dim")
     val tickerOpacity = floatPreferencesKey("ticker_opacity")
     val betaUpdates = booleanPreferencesKey("beta_updates")
+    val autoUpdate = booleanPreferencesKey("auto_update")
     val firstRun = booleanPreferencesKey("first_run")
 }
 
@@ -118,6 +120,7 @@ fun Preferences.toPrefs(): Prefs {
         bgDim = this[K.bgDim] ?: d.bgDim,
         tickerOpacity = this[K.tickerOpacity] ?: d.tickerOpacity,
         betaUpdates = this[K.betaUpdates] ?: d.betaUpdates,
+        autoUpdate = this[K.autoUpdate] ?: d.autoUpdate,
         firstRun = this[K.firstRun] ?: d.firstRun,
     )
 }
@@ -152,6 +155,7 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.bgDim] = p.bgDim
         it[K.tickerOpacity] = p.tickerOpacity
         it[K.betaUpdates] = p.betaUpdates
+        it[K.autoUpdate] = p.autoUpdate
         it[K.firstRun] = p.firstRun
     }
 }

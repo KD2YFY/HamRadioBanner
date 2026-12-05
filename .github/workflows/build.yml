@@ -180,7 +180,21 @@ jobs:
       - name: Test and build the APK
         working-directory: android
         shell: bash
+        env:
+          # The app's permanent signing key (Settings > Secrets and variables > Actions). Android only
+          # installs an update signed with the same key, so self-updates need it.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            echo "Signing with the release key."
+          else
+            echo "::warning::No release signing key in the repository secrets - this APK uses a temporary key and can't update an installed app."
+          fi
           VERSION="${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}"
           VERSION="${VERSION#v}"
           ./gradlew --no-daemon --console=plain -PappVersion="${VERSION:-0.0.0-dev}" :core:test :app:assembleRelease

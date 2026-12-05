@@ -36,6 +36,8 @@ import kotlin.math.roundToInt
 /** Latest data for the display; null data with a message means "loading" or "couldn't get it". */
 data class Loaded<T>(val data: T? = null, val message: String = "Loading…")
 
+const val PERMISSION_NEEDED = "permission"
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** null until the saved settings have been read. */
     val prefs: StateFlow<Prefs?> = app.dataStore.data.map { it.toPrefs() }
@@ -69,8 +71,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         startAprsSampler()
         // Check GitHub for a newer release shortly after start, then once a day.
-        loop({ p -> p.betaUpdates }, 24 * 60) { test ->
-            runCatching { update.value = newerRelease(fetchReleases(), installedVersion, test) }
+        loop({ p -> p.betaUpdates to p.autoUpdate }, 24 * 60) { (test, auto) ->
+            runCatching {
+                val found = newerRelease(fetchReleases(), installedVersion, test)
+                update.value = found
+                // Automatic updates: install straight away if Android lets this app install updates.
+                if (found != null && auto && Updater.allowed(getApplication())) Updater.install(getApplication(), found)
+            }
         }
         loop({ p -> if (p.showSolar) p.location to p.propVhf else null }, 60) { (loc, vhf) ->
             try {
@@ -138,6 +145,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** Install a release now (from the update notice or Settings > Available versions). */
+    fun installUpdate(r: Release) {
+        val app = getApplication<Application>()
+        if (!Updater.allowed(app)) {
+            Updater.status.value = PERMISSION_NEEDED
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) { Updater.install(app, r) }
     }
 
     /** Download everything again now. */
