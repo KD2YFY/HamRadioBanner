@@ -200,5 +200,6 @@ class ReleasesTest {
         assertEquals("v1.8.0-beta.2", newerRelease(rel, "1.8.0-beta.1", includeTest = true)?.version)
         assertEquals(null, newerRelease(rel, "1.8.0-beta.1", includeTest = false))   // only test versions are newer
         assertEquals(null, newerRelease(rel, "1.8.0-beta.2", includeTest = true))
+        assertEquals(listOf("Windows" to "w"), rel[2].desktopDownloads())
     }
 }

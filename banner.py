@@ -36,6 +36,7 @@ APP_NAME = "HamRadioBanner"
 RELEASES_API = os.environ.get("HAMRADIOBANNER_RELEASES_API",  # override is for testing only
                               "https://api.github.com/repos/KD2YFY/HamRadioBanner/releases/latest")
 RELEASES_PAGE = "https://github.com/KD2YFY/HamRadioBanner/releases/latest"
+ANDROID_APK_LATEST = "https://github.com/KD2YFY/HamRadioBanner/releases/latest/download/HamRadioBanner-Android.apk"
 DEFAULTS = {
     "callsign": "N0CALL",
     "timezone": "",           # blank = use the computer's timezone
@@ -1258,7 +1259,8 @@ def _release_info(res):
         download = res.get("zipball_url", "")
     return {"version": res.get("tag_name", ""), "page": res.get("html_url") or RELEASES_PAGE,
             "download": download, "date": (res.get("published_at") or "")[:10],
-            "prerelease": bool(res.get("prerelease"))}
+            "prerelease": bool(res.get("prerelease")),
+            "assets": {a.get("name", ""): a.get("browser_download_url", "") for a in res.get("assets", [])}}
 
 
 def list_releases(limit=15):
@@ -1770,7 +1772,7 @@ def settings_style():
 
 
 class SettingsDialog(QDialog):
-    _versions_ready = pyqtSignal(object)
+    _downloads_ready = pyqtSignal(object)
 
     def __init__(self, config, parent=None, first_run=False, ctl=None):
         super().__init__(parent)
@@ -2089,32 +2091,46 @@ class SettingsDialog(QDialog):
         self.beta_updates.setToolTip("Test versions get new features first, but may have rough edges.")
         updates.addRow("Early access:", self.beta_updates)
 
-        # Every recent version, to go back to an earlier one or try a test version.
-        from PyQt6.QtWidgets import QListWidget, QListWidgetItem
-        self._QListWidgetItem = QListWidgetItem
-        self.versions = QListWidget()
-        self.versions.setMinimumHeight(150)
-        self.versions.setStyleSheet("QListWidget { background: #2a2a35; color: #ffffff; border: 1px solid #4a4a5a;"
-                                    " border-radius: 5px; font-size: 13px; }"
-                                    " QListWidget::item { padding: 5px 8px; }"
-                                    " QListWidget::item:selected { background: #409EFF; }")
-        self.versions.addItem("Open this tab to load the list…")
-        self.versions.itemSelectionChanged.connect(self._version_selected)
-        updates.addRow("Available:", self.versions)
-        vrow = QHBoxLayout()
-        self.install_button = QPushButton("Install this version")
-        self.install_button.setEnabled(False)
-        self.install_button.clicked.connect(self._install_selected)
-        self.notes_button = QPushButton("What's new")
-        self.notes_button.setEnabled(False)
-        self.notes_button.clicked.connect(lambda: self._selected() and QDesktopServices.openUrl(QUrl(self._selected()["page"])))
-        vrow.addWidget(self.install_button)
-        vrow.addWidget(self.notes_button)
-        vrow.addStretch(1)
-        updates.addRow("", vrow)
-        self._versions_loaded = False
-        self._versions_ready.connect(self._show_versions)
-        self.tabs.currentChanged.connect(lambda i: self.tabs.tabText(i) == "Updates" and self._load_versions())
+        # Show off the other builds: scan a QR code to put the app on an Android phone, or grab
+        # the Windows / macOS / Linux downloads for another computer.
+        other = QLabel("<b>Ham Radio Banner on your other devices</b>")
+        updates.addRow(other)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        self.qr = QLabel()
+        self.qr.setFixedSize(150, 150)
+        self.qr.setStyleSheet("background: #ffffff; border-radius: 6px;")
+        self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.qr)
+        side = QVBoxLayout()
+        self.android_note = QLabel("<b>Android phone or tablet:</b> scan this with your phone's camera to download "
+                                   "the app, then open it to install.")
+        self.android_note.setWordWrap(True)
+        side.addWidget(self.android_note)
+        side.addWidget(QLabel("<b>Another computer:</b>"))
+        from PyQt6.QtWidgets import QGridLayout
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        self.platform_buttons = {}
+        for i, (key, label) in enumerate((("windows", "Windows"), ("macos", "macOS"), ("deb", "Linux .deb"),
+                                          ("rpm", "Linux .rpm"), ("arch", "Arch Linux"), ("page", "All downloads"))):
+            btn = QPushButton(label)
+            btn.setEnabled(False)
+            btn.clicked.connect(lambda _=False, k=key: self._open_download(k))
+            self.platform_buttons[key] = btn
+            grid.addWidget(btn, i // 3, i % 3)
+        side.addLayout(grid)
+        copy = QPushButton("Copy download link")
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(self._downloads.get("page", RELEASES_PAGE)))
+        side.addWidget(copy)
+        side.addStretch(1)
+        row.addLayout(side, 1)
+        updates.addRow(row)
+        self._downloads = {"page": RELEASES_PAGE}
+        self._downloads_loaded = False
+        self._downloads_ready.connect(self._show_downloads)
+        self._draw_qr(ANDROID_APK_LATEST)
+        self.tabs.currentChanged.connect(lambda i: self.tabs.tabText(i) == "Updates" and self._load_downloads())
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -2219,63 +2235,77 @@ class SettingsDialog(QDialog):
                      f"({w.get('readings24', 0)} readings)")
         QMessageBox.information(self, "Test station", "\n".join(lines))
 
-    # --- Updates tab: available versions ---
-    def _load_versions(self):
-        if self._versions_loaded:
+    # --- Updates tab: the other builds ---
+    def _draw_qr(self, url):
+        """Draw a QR code for a web address (no image files or extra apps needed)."""
+        try:
+            import qrcode
+            q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+            q.add_data(url)
+            q.make(fit=True)
+            m = q.get_matrix()
+        except Exception:
+            self.qr.setText("QR code\nunavailable")
             return
-        self._versions_loaded = True
-        self.versions.clear()
-        self.versions.addItem("Loading…")
+        cell = max(1, 140 // len(m))
+        size = cell * len(m)
+        pix = QPixmap(size, size)
+        pix.fill(QColor("#ffffff"))
+        painter = QPainter(pix)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#000000"))
+        for y, line in enumerate(m):
+            for x, on in enumerate(line):
+                if on:
+                    painter.drawRect(x * cell, y * cell, cell, cell)
+        painter.end()
+        self.qr.setPixmap(pix)
+        self.qr.setToolTip(url)
+
+    def _load_downloads(self):
+        if self._downloads_loaded:
+            return
+        self._downloads_loaded = True
 
         def work():
             try:
-                self._versions_ready.emit(list_releases())
+                self._downloads_ready.emit(list_releases(10))
             except Exception as e:
-                self._versions_ready.emit(str(e))
+                self._downloads_ready.emit(str(e))
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_versions(self, result):
-        self.versions.clear()
-        if isinstance(result, str):
-            self.versions.addItem("Couldn't reach GitHub to list versions.")
-            self._versions_loaded = False  # try again next time the tab opens
+    def _show_downloads(self, releases):
+        if isinstance(releases, str) or not releases:
+            self._downloads_loaded = False
+            for key, btn in self.platform_buttons.items():
+                btn.setEnabled(key == "page")   # the Releases page still works
             return
-        current = _version_tuple(__version__)
-        for info in result:
-            label = f"{info['version']}    {info['date']}"
-            if info["prerelease"]:
-                label += "    (test version)"
-            if _version_tuple(info["version"]) == current:
-                label += "    ← you have this"
-            item = self._QListWidgetItem(label)
-            item.setData(Qt.ItemDataRole.UserRole, info)
-            self.versions.addItem(item)
+        stable = next((r for r in releases if not r["prerelease"]), releases[0])
+        files = stable["assets"]
+        pick = lambda test: next((u for n, u in files.items() if test(n)), "")
+        self._downloads = {
+            "windows": pick(lambda n: n == "HamRadioBanner-Windows.zip"),
+            "macos": pick(lambda n: n == "HamRadioBanner-macOS.zip"),
+            "deb": pick(lambda n: n.endswith(".deb")), "rpm": pick(lambda n: n.endswith(".rpm")),
+            "arch": pick(lambda n: n.endswith(".pkg.tar.zst")), "page": stable["page"],
+        }
+        for key, btn in self.platform_buttons.items():
+            btn.setEnabled(bool(self._downloads.get(key)))
+        # Android: the newest release that has the app (it may still be a test version).
+        android = next((r for r in releases if any(n.endswith(".apk") for n in r["assets"])), None)
+        if android:
+            apk = next(u for n, u in android["assets"].items() if n.endswith(".apk"))
+            self._draw_qr(apk)
+            if android["prerelease"]:
+                self.android_note.setText(f"<b>Android phone or tablet</b> (preview, {android['version']}): scan this "
+                                          "with your phone's camera to download the app, then open it to install.")
+        else:
+            self.android_note.setText("<b>Android phone or tablet:</b> the Android app is coming soon.")
 
-    def _selected(self):
-        items = self.versions.selectedItems()
-        return items[0].data(Qt.ItemDataRole.UserRole) if items else None
-
-    def _version_selected(self):
-        info = self._selected()
-        self.notes_button.setEnabled(bool(info))
-        mine = info and _version_tuple(info["version"]) == _version_tuple(__version__)
-        self.install_button.setEnabled(bool(info and info.get("download") and not mine and self.ctl))
-        if info and not info.get("download") and not mine:
-            self.install_button.setToolTip("This copy can't install versions itself - use What's new to download it.")
-
-    def _install_selected(self):
-        info = self._selected()
-        if not info:
-            return
-        older = _version_tuple(info["version"]) < _version_tuple(__version__)
-        note = ("This is an older version than the one you have. Your settings are kept.\n\n" if older else "")
-        if info["prerelease"]:
-            note += "This is a test version: new features, but it may have rough edges.\n\n"
-        if QMessageBox.question(self, "Install version", f"Install {info['version']} now?\n\n{note}"
-                                "The banner will restart in a few seconds.") != QMessageBox.StandardButton.Yes:
-            return
-        self.reject()
-        self.ctl.install_version(info)
+    def _open_download(self, key):
+        url = self._downloads.get(key)
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     def _check_updates(self):
         self.check_button.setEnabled(False)
@@ -2877,13 +2907,6 @@ class Controller(QObject):
             self.install_update()
         elif self.update_info:
             QDesktopServices.openUrl(QUrl(self.update_info["page"]))
-
-    def install_version(self, info):
-        """Install a version picked in Settings > Updates (newer, older or a test version)."""
-        if self._updating or not info.get("download"):
-            return
-        self.update_info = info
-        self.install_update()
 
     def install_update(self):
         if self._updating:

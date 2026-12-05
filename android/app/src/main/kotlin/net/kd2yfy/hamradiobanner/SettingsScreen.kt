@@ -38,7 +38,9 @@ import net.kd2yfy.hamradiobanner.core.ES_ITEMS
 import net.kd2yfy.hamradiobanner.core.HF_GROUPS
 import net.kd2yfy.hamradiobanner.core.StationSource
 import net.kd2yfy.hamradiobanner.core.Release
-import net.kd2yfy.hamradiobanner.core.compareVersions
+import net.kd2yfy.hamradiobanner.core.desktopDownloads
+import net.kd2yfy.hamradiobanner.core.newerRelease
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +77,7 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
     var releases by remember { mutableStateOf<List<Release>?>(null) }
     var releasesError by remember { mutableStateOf(false) }
     var showReleases by remember { mutableStateOf(false) }
+    var updateCheck by remember { mutableStateOf<String?>(null) }
     // Pick a background picture; the app keeps its own copy, so deleting the photo doesn't break it.
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -89,35 +92,37 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
     val updating by Updater.status.collectAsStateWithLifecycle()
     UpdateProblems(updating)
     if (showReleases) {
-        AlertDialog(onDismissRequest = { showReleases = false }, title = { Text("Available versions") },
+        // Show off the other builds: the desktop app for Windows, macOS and Linux.
+        val stable = releases?.firstOrNull { !it.prerelease } ?: releases?.firstOrNull()
+        AlertDialog(onDismissRequest = { showReleases = false }, title = { Text("Get it on your computer") },
             confirmButton = { TextButton(onClick = { showReleases = false }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    val link = stable?.page ?: "https://github.com/KD2YFY/HamRadioBanner/releases/latest"
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Ham Radio Banner")
+                        .putExtra(Intent.EXTRA_TEXT, "Ham Radio Banner for Windows, macOS and Linux: $link"), "Share download link"))
+                }) { Text("Share link") }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Tap a newer version to install it. To go back to an older version, uninstall the app " +
-                        "first (Android doesn't allow installing an older version over a newer one) - tapping one downloads it.",
-                        color = Muted, fontSize = 12.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Ham Radio Banner also runs on Windows, macOS and Linux as an always-on-top banner. " +
+                        "Tap to download, or Share the link to open it on your computer.", color = Muted, fontSize = 12.sp)
                     when {
-                        releasesError -> Text("Couldn't reach GitHub to list versions.", color = Dim)
-                        releases == null -> Text("Loading…", color = Dim)
-                        else -> releases!!.filter { it.apk.isNotEmpty() }.forEach { r ->
-                            val mine = compareVersions(r.version, installedVersion) == 0
-                            val newer = compareVersions(r.version, installedVersion) > 0
-                            Column(Modifier.fillMaxWidth().clickable(enabled = !mine) {
-                                if (newer) { showReleases = false; onInstall(r) } else runCatching { uriHandler.openUri(r.apk) }
-                            }
-                                .padding(vertical = 4.dp)) {
-                                Text(r.version + if (r.prerelease) "  (test version)" else "", color = if (mine) Muted else Color.White,
-                                    fontWeight = FontWeight.Bold)
-                                Text(r.date + if (mine) "  · you have this" else "", color = Muted, fontSize = 12.sp)
+                        releasesError -> Text("Couldn't reach GitHub.", color = Dim)
+                        stable == null -> Text("Loading…", color = Dim)
+                        else -> (stable.desktopDownloads() + ("All downloads" to stable.page)).forEach { (label, url) ->
+                            OutlinedButton(onClick = { runCatching { uriHandler.openUri(url) } }, modifier = Modifier.fillMaxWidth()) {
+                                Text(label)
                             }
                         }
                     }
                 }
             })
     }
-    testResult?.let { msg ->
-        AlertDialog(onDismissRequest = { testResult = null }, title = { Text("Test station") }, text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } })
+    updateCheck?.let { msg ->
+        AlertDialog(onDismissRequest = { updateCheck = null }, title = { Text("Check for updates") }, text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { updateCheck = null }) { Text("OK") } })
     }
     Column(
         Modifier.fillMaxSize().background(Bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -244,13 +249,24 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Text("On Android 12 and newer, updates install by themselves after the first one; older Android asks " +
             "you to tap Update. The app closes for a moment while it updates.", color = Muted, fontSize = 12.sp)
         Toggle("Also tell me about test versions (pre-releases)", p.betaUpdates) { p = p.copy(betaUpdates = it) }
-        OutlinedButton(onClick = {
-            showReleases = true; releases = null; releasesError = false
-            scope.launch {
-                runCatching { withContext(Dispatchers.IO) { loadReleases() } }
-                    .onSuccess { releases = it }.onFailure { releasesError = true }
-            }
-        }) { Text("Available versions…") }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { loadReleases() } }.onSuccess { list ->
+                        val newer = newerRelease(list, installedVersion, p.betaUpdates)
+                        if (newer == null) updateCheck = "You're up to date - version $installedVersion is the latest."
+                        else onInstall(newer)
+                    }.onFailure { updateCheck = "Couldn't reach GitHub to check for updates." }
+                }
+            }) { Text("Check for updates now") }
+            OutlinedButton(onClick = {
+                showReleases = true; releases = null; releasesError = false
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { loadReleases() } }
+                        .onSuccess { releases = it }.onFailure { releasesError = true }
+                }
+            }) { Text("Get it on your computer") }
+        }
 
         HorizontalDivider(color = Color(0xFF3A3A4A))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

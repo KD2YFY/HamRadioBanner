@@ -9,7 +9,7 @@ description = "Always-on-top desktop banner with callsign, UTC/local time and we
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
-dependencies = ["PyQt6>=6.4", "requests>=2.28"]
+dependencies = ["PyQt6>=6.4", "requests>=2.28", "qrcode>=7.4"]
 
 [project.gui-scripts]
 hamradiobanner = "banner:main"
