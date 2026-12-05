@@ -170,7 +170,6 @@ jobs:
   # Android app (preview): built with the Android SDK that GitHub's Linux machines include.
   android:
     runs-on: ubuntu-latest
-    continue-on-error: true  # while it's a preview, an Android problem never blocks a desktop release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -192,6 +191,9 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
             export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
             echo "Signing with the release key."
+          elif [ -n "${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}" ]; then
+            echo "::error::No release signing key in the repository secrets. Releases must be signed with the permanent key, or installed apps can't update."
+            exit 1
           else
             echo "::warning::No release signing key in the repository secrets - this APK uses a temporary key and can't update an installed app."
           fi
@@ -228,6 +230,8 @@ jobs:
             - Mint / Ubuntu / Debian: `hamradiobanner_*_amd64.deb` (double-click, or `sudo apt install ./hamradiobanner_*_amd64.deb`)
             - Fedora: `hamradiobanner-*.x86_64.rpm` (`sudo dnf install ./hamradiobanner-*.x86_64.rpm`)
             - Arch: `hamradiobanner-*-x86_64.pkg.tar.zst` (`sudo pacman -U hamradiobanner-*-x86_64.pkg.tar.zst`)
+
+            **Android:** download `HamRadioBanner-Android.apk` on your phone or tablet and open it to install (allow installs from your browser if asked). It updates itself after that.
 
             No Python needed. See the README for first-run tips.
           files: |

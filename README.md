@@ -1,6 +1,6 @@
 # Ham Radio Banner
 
-A free, always-on-top desktop banner for your shack. It shows your **callsign**, **UTC and local time**, **live weather**, **solar and band conditions**, and **ham radio news** at a glance. It runs on Windows, macOS and Linux.
+A free, always-on-top desktop banner for your shack. It shows your **callsign**, **UTC and local time**, **live weather**, **solar and band conditions**, and **ham radio news** at a glance. It runs on Windows, macOS and Linux, and there's an Android app for a phone or tablet shack display.
 
 ![Ham Radio Banner: callsign, UTC and local clocks, weather, a solar/propagation ticker and a news ticker](assets/banner.png)
 
@@ -17,6 +17,7 @@ A free, always-on-top desktop banner for your shack. It shows your **callsign**,
 |---|---|
 | **Windows / macOS / Linux** | [Latest release](../../releases/latest): download the zip for your computer, unzip it, and run **HamRadioBanner** |
 | **Linux** | `.deb` (Mint/Ubuntu/Debian), `.rpm` (Fedora) and Arch packages on the [latest release](../../releases/latest) |
+| **Android** | [HamRadioBanner-Android.apk](../../releases/latest/download/HamRadioBanner-Android.apk), or scan the QR code in the desktop app's **Settings → Updates** |
 
 <details><summary>Settings window screenshot</summary>
 
@@ -80,6 +81,14 @@ bash install-linux.sh
 
 If you used the script before and switch to a package, remove the old copy first (see [Uninstall](#uninstall)).
 </details>
+
+### Android phone or tablet
+
+1. On your phone, download [**HamRadioBanner-Android.apk**](../../releases/latest/download/HamRadioBanner-Android.apk). If the desktop banner is running, you can scan the QR code in **Settings → Updates** instead.
+2. Open the downloaded file and tap **Install**. If Android asks, allow your browser to install apps.
+3. Open **Ham Radio Banner** and enter your callsign in its Settings.
+
+The Android app has the same clocks, weather (including your own station), propagation, VHF outlook and news, plus a custom background. It checks for updates daily and can install them by itself (**Settings → Updates**). Its **Get it on your computer** button shares the desktop downloads.
 
 ### Option B: Double-click launcher (needs Python 3.9+)
 
@@ -188,6 +197,8 @@ The banner checks for a new version once a day. To check right away, use **Right
 - **Fully automatic:** turn on **Settings → Install updates automatically**, and new versions install by themselves with no click needed.
 
 If the banner can't update itself, the menu shows **Download update…** instead and opens the Releases page. Download the new zip and unzip it over your old folder. This happens when the program is in a protected folder, or on a Mac when the app is still in Downloads (move it to Applications). If you installed with pipx, run `pipx upgrade hamradiobanner`.
+
+**Android:** the app updates itself the same way; turn on **Install updates automatically** in its Settings, or tap the update chip when one appears. If you tried the 1.8.0-beta.1 preview, uninstall it once before installing 1.8.0, because that preview used a temporary signing key.
 
 > Versions before 1.2.0 can't install updates themselves. Download 1.2.0 by hand once, and later versions will update themselves.
 
