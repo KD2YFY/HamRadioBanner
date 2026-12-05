@@ -13,6 +13,8 @@ import net.kd2yfy.hamradiobanner.core.DEFAULT_FEEDS
 import net.kd2yfy.hamradiobanner.core.ES_ITEMS
 import net.kd2yfy.hamradiobanner.core.HF_GROUPS
 import net.kd2yfy.hamradiobanner.core.PropChoice
+import net.kd2yfy.hamradiobanner.core.StationSettings
+import net.kd2yfy.hamradiobanner.core.StationSource
 
 val Context.dataStore by preferencesDataStore(name = "settings")
 
@@ -26,6 +28,11 @@ data class Prefs(
     val showHiLo: Boolean = true,
     val show24h: Boolean = false,
     val dayEnd: String = "06:30",
+    val stationSource: String = "station",   // see StationSource: station (NWS), model, aprs, synoptic, wu, ambient, ecowitt
+    val station: String = "",
+    val apiKey: String = "",
+    val appKey: String = "",
+    val stationCurrent: Boolean = true,
     val showSolar: Boolean = true,
     val propSolar: Boolean = true,
     val propHf: Set<String> = HF_GROUPS.toSet(),
@@ -38,6 +45,8 @@ data class Prefs(
     val firstRun: Boolean = true,
 ) {
     val propChoice get() = PropChoice(propSolar, propHf, propEs)
+    fun stationSettings(history: java.io.File?) = StationSettings(StationSource.of(stationSource), station.trim(),
+        apiKey.trim(), appKey.trim(), stationCurrent, history)
 }
 
 private object K {
@@ -49,6 +58,11 @@ private object K {
     val showHiLo = booleanPreferencesKey("show_hilo")
     val show24h = booleanPreferencesKey("show_24h")
     val dayEnd = stringPreferencesKey("day_end")
+    val stationSource = stringPreferencesKey("wx24_source")
+    val station = stringPreferencesKey("station")
+    val apiKey = stringPreferencesKey("api_key")
+    val appKey = stringPreferencesKey("app_key")
+    val stationCurrent = booleanPreferencesKey("station_current")
     val showSolar = booleanPreferencesKey("solar")
     val propSolar = booleanPreferencesKey("prop_solar")
     val propHf = stringSetPreferencesKey("prop_hf")
@@ -72,6 +86,11 @@ fun Preferences.toPrefs(): Prefs {
         showHiLo = this[K.showHiLo] ?: d.showHiLo,
         show24h = this[K.show24h] ?: d.show24h,
         dayEnd = this[K.dayEnd] ?: d.dayEnd,
+        stationSource = this[K.stationSource] ?: d.stationSource,
+        station = this[K.station] ?: d.station,
+        apiKey = this[K.apiKey] ?: d.apiKey,
+        appKey = this[K.appKey] ?: d.appKey,
+        stationCurrent = this[K.stationCurrent] ?: d.stationCurrent,
         showSolar = this[K.showSolar] ?: d.showSolar,
         propSolar = this[K.propSolar] ?: d.propSolar,
         propHf = this[K.propHf] ?: d.propHf,
@@ -95,6 +114,11 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.showHiLo] = p.showHiLo
         it[K.show24h] = p.show24h
         it[K.dayEnd] = p.dayEnd
+        it[K.stationSource] = p.stationSource
+        it[K.station] = p.station
+        it[K.apiKey] = p.apiKey
+        it[K.appKey] = p.appKey
+        it[K.stationCurrent] = p.stationCurrent
         it[K.showSolar] = p.showSolar
         it[K.propSolar] = p.propSolar
         it[K.propHf] = p.propHf

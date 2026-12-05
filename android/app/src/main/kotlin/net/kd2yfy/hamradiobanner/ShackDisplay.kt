@@ -194,12 +194,21 @@ private fun weatherLine(w: Weather, p: Prefs, small: TextUnit) = buildAnnotatedS
     }
     val hi24 = w.high24
     val lo24 = w.low24
+    val end = w.windowEnd.toLocalTime()
+    val h = end.hour % 12
+    val ends = "${if (h == 0) 12 else h}:${"%02d".format(end.minute)}${if (end.hour < 12) "a" else "p"}"
+    // Say where the 24-hour numbers come from: "24h KGFL→6:30a", "24h home→", "24h model→"...
+    val src = w.source24
+    val tag = when {
+        src == "model" -> "24h→$ends"
+        src.startsWith("model") -> "24h model→$ends"
+        src.startsWith("collecting") -> "24h ${src.removePrefix("collecting ")}: " +
+            (w.collectingHours?.let { "collecting (${it}h of 24)" } ?: "waiting for a full day")
+        else -> "24h $src→$ends"
+    }
+    if (p.show24h && (hi24 == null || lo24 == null)) withStyle(SpanStyle(color = Dim, fontSize = small)) { append("  $tag") }
     if (p.show24h && hi24 != null && lo24 != null) {
-        val end = w.windowEnd.toLocalTime()
-        val h = end.hour % 12
-        withStyle(SpanStyle(color = Dim, fontSize = small)) {
-            append("  24h→${if (h == 0) 12 else h}:${"%02d".format(end.minute)}${if (end.hour < 12) "a" else "p"} ")
-        }
+        withStyle(SpanStyle(color = Dim, fontSize = small)) { append("  $tag ") }
         withStyle(SpanStyle(color = HiRed)) { append("H:${hi24.roundToInt()}°") }
         withStyle(SpanStyle(color = LoBlue)) { append(" L:${lo24.roundToInt()}°") }
     }

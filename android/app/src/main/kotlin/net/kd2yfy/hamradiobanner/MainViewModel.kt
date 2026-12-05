@@ -24,6 +24,11 @@ import net.kd2yfy.hamradiobanner.core.fetchSolar
 import net.kd2yfy.hamradiobanner.core.fetchWeather
 import net.kd2yfy.hamradiobanner.core.findPlace
 import net.kd2yfy.hamradiobanner.core.parseDayEnd
+import net.kd2yfy.hamradiobanner.core.StationSource
+import net.kd2yfy.hamradiobanner.core.aprsLatest
+import net.kd2yfy.hamradiobanner.core.recordReading
+import net.kd2yfy.hamradiobanner.core.withStation
+import kotlin.math.roundToInt
 
 /** Latest data for the display; null data with a message means "loading" or "couldn't get it". */
 data class Loaded<T>(val data: T? = null, val message: String = "Loading…")
@@ -40,9 +45,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // Each kind of data refreshes on its own timer, restarting when its settings change.
-        loop({ p -> if (p.showWeather) Triple(p.location, p.celsius, p.dayEnd) else null }, 30) { (loc, c, end) ->
+        // Re-download the weather only when a setting it depends on changes.
+        loop({ p -> if (p.showWeather) listOf(p.location, p.celsius, p.dayEnd, p.show24h, p.stationSource, p.station,
+                p.apiKey, p.appKey, p.stationCurrent) else null }, 30) {
             try {
-                weather.value = Loaded(fetchWeather(findPlace(loc), c, parseDayEnd(end)))
+                weather.value = Loaded(loadWeather(prefs.value ?: return@loop))
             } catch (e: LocationNotFound) {
                 weather.value = Loaded(null, "Location not found - check the spelling in Settings, or use a ZIP code")
             } catch (e: Exception) {
@@ -50,6 +57,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 weather.value = weather.value.copy(message = "Weather unavailable - will retry")
             }
         }
+        startAprsSampler()
         loop({ p -> if (p.showSolar) Unit else null }, 60) {
             try {
                 solar.value = Loaded(fetchSolar())
@@ -63,6 +71,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 news.value = news.value.copy(message = "News unavailable - will retry")
             }
+        }
+    }
+
+    private val history get() = java.io.File(getApplication<Application>().filesDir, "station_history.json")
+
+    /** Model weather, improved by the chosen station (NWS, your own, CWOP...). */
+    fun loadWeather(p: Prefs): Weather {
+        val place = findPlace(p.location)
+        val w = fetchWeather(place, p.celsius, parseDayEnd(p.dayEnd))
+        return withStation(w, place, p.stationSettings(history), p.celsius, p.show24h)
+    }
+
+    /** For Settings > Test station: fetch now and describe the result in plain words. */
+    fun testStation(p: Prefs): String = try {
+        val w = loadWeather(p.copy(show24h = true, stationCurrent = true))
+        val u = if (p.celsius) "°C" else "°F"
+        val src = w.source24
+        when {
+            w.stationNote != null -> "The station didn't answer, so the model data would be used.\n\nReason: ${w.stationNote}"
+            src.startsWith("collecting") -> "Connected.\n" + (w.nowSource?.let { "Current temperature: ${w.now.roundToInt()}$u\n" } ?: "") +
+                "24-hour high/low: not yet - it needs readings covering a whole day ending at ${p.dayEnd}" +
+                (w.collectingHours?.let { " (${it}h of 24 so far)" } ?: " (normal for a new station or one that was offline)") + "."
+            else -> "Connected to ${w.nowSource ?: src}.\n" +
+                (w.nowSource?.let { "Current temperature: ${w.now.roundToInt()}$u (${w.conditions})\n" } ?: "") +
+                (if (w.high24 != null) "24-hour high/low: ${w.high24!!.roundToInt()}$u / ${w.low24!!.roundToInt()}$u (${w.readings24} readings)" else "")
+        }
+    } catch (e: LocationNotFound) {
+        "Couldn't find the weather location \"${p.location}\". Check the spelling, or use a ZIP code."
+    } catch (e: Exception) {
+        "Couldn't get the weather: ${e.message}"
+    }
+
+    private fun startAprsSampler() {
+        // aprs.fi only gives a station's latest report: sample every 10 minutes to build a day of history.
+        loop({ p -> if (p.showWeather && p.stationSource == StationSource.APRS.key) p.station.trim().uppercase() to p.apiKey.trim() else null }, 10) { (call, key) ->
+            runCatching { val (t, c) = aprsLatest(call, key); recordReading(history, call, t, c) }
         }
     }
 

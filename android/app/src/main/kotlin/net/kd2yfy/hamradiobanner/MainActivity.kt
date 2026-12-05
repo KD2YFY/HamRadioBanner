@@ -55,7 +55,8 @@ class MainActivity : ComponentActivity() {
         if (showSettings) {
             BackHandler { showSettings = false }
             SettingsScreen(p, onSave = { vm.save(it.copy(firstRun = false)); showSettings = false; vm.refreshAll() },
-                onCancel = if (p.firstRun) null else ({ showSettings = false }))
+                onCancel = if (p.firstRun) null else ({ showSettings = false }),
+                onTest = { draft -> vm.testStation(draft) })
         } else {
             ShackDisplay(vm, p, onSettings = { showSettings = true })
         }

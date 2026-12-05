@@ -36,13 +36,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.kd2yfy.hamradiobanner.core.ES_ITEMS
 import net.kd2yfy.hamradiobanner.core.HF_GROUPS
+import net.kd2yfy.hamradiobanner.core.StationSource
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Settings: edits a copy, saved together with Save (so typing doesn't trigger downloads). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Unit)?) {
+fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Unit)?, onTest: (Prefs) -> String) {
     var p by remember { mutableStateOf(initial) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    testResult?.let { msg ->
+        AlertDialog(onDismissRequest = { testResult = null }, title = { Text("Test station") }, text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } })
+    }
     Column(
         Modifier.fillMaxSize().background(Bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -68,6 +84,47 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Toggle("24-hour high/low", p.show24h) { p = p.copy(show24h = it) }
         if (p.show24h) OutlinedTextField(p.dayEnd, { p = p.copy(dayEnd = it) }, singleLine = true,
             label = { Text("…ending at (24-hour time, e.g. 06:30)") })
+
+        Section("Station data")
+        Text("Where the 24-hour high/low (and optionally the current temperature) comes from.", color = Muted, fontSize = 13.sp)
+        val source = StationSource.of(p.stationSource)
+        StationSource.entries.forEach { src ->
+            Row(Modifier.fillMaxWidth().clickable { p = p.copy(stationSource = src.key) }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(src == source, { p = p.copy(stationSource = src.key) })
+                Text(src.title, color = Color.White)
+            }
+        }
+        val hint = when (source) {
+            StationSource.NWS -> "Blank = the NWS station nearest your weather location, or an ID like KGFL. No account needed (US only)."
+            StationSource.MODEL -> "Model data needs no station."
+            StationSource.APRS -> "Backyard stations from the Citizen Weather Observer Program. Free account at aprs.fi (key under Account settings); find a station with a WX icon on the aprs.fi map. The 24-hour high/low appears after the app has a full day of readings."
+            StationSource.SYNOPTIC -> "100,000+ stations near you. Request a free open-access token at synopticdata.com/open-access. Blank station = nearest."
+            StationSource.WU -> "Your station ID and the API key from wunderground.com > My Profile > API Keys (free for station owners)."
+            StationSource.AMBIENT -> "Both keys from ambientweather.net > Account > API Keys. MAC only if you have several stations."
+            StationSource.ECOWITT -> "MAC address, API key and Application key from ecowitt.net > User Profile > Private Center."
+        }
+        Text(hint, color = Muted, fontSize = 12.sp)
+        if (source != StationSource.MODEL) {
+            val stationLabel = when (source) {
+                StationSource.NWS -> "Station ID (blank = nearest)"; StationSource.APRS -> "Callsign or CWOP ID (e.g. KD2XXX-13)"
+                StationSource.SYNOPTIC -> "Station ID (blank = nearest)"; StationSource.WU -> "Station ID (e.g. KNYWARRE12)"
+                StationSource.AMBIENT -> "MAC address (optional)"; else -> "MAC address"
+            }
+            OutlinedTextField(p.station, { p = p.copy(station = it.uppercase()) }, label = { Text(stationLabel) },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (source.needsKey) OutlinedTextField(p.apiKey, { p = p.copy(apiKey = it.trim()) }, label = { Text(if (source == StationSource.SYNOPTIC) "API token" else "API key") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            if (source.needsAppKey) OutlinedTextField(p.appKey, { p = p.copy(appKey = it.trim()) }, label = { Text("Application key") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Toggle("Also use the station for the current temperature", p.stationCurrent) { p = p.copy(stationCurrent = it) }
+            OutlinedButton(enabled = !testing, onClick = {
+                testing = true
+                scope.launch {
+                    testResult = withContext(Dispatchers.IO) { onTest(p) }
+                    testing = false
+                }
+            }) { Text(if (testing) "Testing…" else "Test station") }
+        }
 
         Section("Propagation")
         Toggle("Solar & band conditions ticker", p.showSolar) { p = p.copy(showSolar = it) }

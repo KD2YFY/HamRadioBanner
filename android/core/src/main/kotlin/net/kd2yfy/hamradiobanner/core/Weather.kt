@@ -19,6 +19,13 @@ data class Weather(
     val low24: Double?,
     val windowEnd: LocalDateTime,
     val utcOffsetSeconds: Int,
+    /** "model", a station ID like "KGFL", "home", "collecting KD2XXX-13", or "model (no station)". */
+    val source24: String = "model",
+    val nowSource: String? = null,
+    val collectingHours: Int? = null,
+    val readings24: Int = 0,
+    /** Why a chosen station couldn't be used, e.g. "Ambient Weather rejected the API key". */
+    val stationNote: String? = null,
 )
 
 private val US_STATES = mapOf(
