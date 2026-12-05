@@ -167,8 +167,31 @@ jobs:
           name: linux-packages
           path: packages/*
 
+  # Android app (preview): built with the Android SDK that GitHub's Linux machines include.
+  android:
+    runs-on: ubuntu-latest
+    continue-on-error: true  # while it's a preview, an Android problem never blocks a desktop release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Test and build the APK
+        working-directory: android
+        shell: bash
+        run: |
+          VERSION="${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}"
+          VERSION="${VERSION#v}"
+          ./gradlew --no-daemon --console=plain -PappVersion="${VERSION:-0.0.0-dev}" :core:test :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../HamRadioBanner-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamRadioBanner-Android
+          path: HamRadioBanner-Android.apk
+
   release:
-    needs: [build, build-linux, linux-packages]
+    needs: [build, build-linux, linux-packages, android]
     if: github.ref_type == 'tag' || inputs.version != ''
     runs-on: ubuntu-latest
     steps:
@@ -198,3 +221,4 @@ jobs:
             hamradiobanner*.deb
             hamradiobanner*.rpm
             hamradiobanner*.pkg.tar.zst
+            HamRadioBanner-Android.apk

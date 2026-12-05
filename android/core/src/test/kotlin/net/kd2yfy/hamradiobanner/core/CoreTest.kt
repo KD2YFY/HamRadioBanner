@@ -1,0 +1,133 @@
+package net.kd2yfy.hamradiobanner.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** Fake internet: answers from a map of address -> content. */
+private class FakeWeb(private val pages: Map<String, String>) : Fetcher {
+    val asked = mutableListOf<String>()
+    override fun get(url: String, headers: Map<String, String>): Response {
+        asked += url
+        val key = pages.keys.firstOrNull { url.startsWith(it) } ?: return Response(url, 404, ByteArray(0))
+        return Response(url, 200, pages.getValue(key).toByteArray())
+    }
+}
+
+class WeatherTest {
+    @Test fun dayWindow() {
+        val e = LocalTime.of(6, 30)
+        assertEquals(LocalDateTime.parse("2026-11-14T06:30"), windowEnd(LocalDateTime.parse("2026-11-14T09:15"), e))
+        assertEquals(LocalDateTime.parse("2026-11-13T06:30"), windowEnd(LocalDateTime.parse("2026-11-14T05:00"), e))
+        assertEquals(LocalTime.of(6, 30), parseDayEnd("junk"))
+    }
+
+    @Test fun conditions() {
+        assertEquals("Sunny", conditionsText(0, true, 5.0, 8.0, false))
+        assertEquals("Clear", conditionsText(0, false, 5.0, 8.0, false))
+        assertEquals("Cloudy · Windy (gusts 35 mph)", conditionsText(3, true, 22.0, 35.0, false))
+        assertEquals("Light snow", conditionsText(71, true, 5.0, 10.0, false))
+    }
+
+    @Test fun placeWithStateHintWithoutComma() {
+        val results = JSONArray()
+            .put(JSONObject(mapOf("name" to "Warrensburg", "latitude" to 38.76, "longitude" to -93.74, "admin1" to "Missouri", "country" to "United States", "country_code" to "US")))
+            .put(JSONObject(mapOf("name" to "Warrensburg", "latitude" to 43.5, "longitude" to -73.77, "admin1" to "New York", "country" to "United States", "country_code" to "US")))
+        val web = object : Fetcher {
+            override fun get(url: String, headers: Map<String, String>): Response {
+                val body = if ("name=Warrensburg&" in url) JSONObject().put("results", results).toString() else "{}"
+                return Response(url, 200, body.toByteArray())
+            }
+        }
+        assertEquals(Place(43.5, -73.77, "Warrensburg"), findPlace("Warrensburg NY", web))
+        assertEquals(Place(42.65, -73.75, ""), findPlace("42.65, -73.75", web))
+        assertFailsWith<LocationNotFound> { findPlace("Nowhereville Zz", web) }
+    }
+
+    @Test fun weatherAnd24HourWindowIgnoresOutsideReadings() {
+        val start = LocalDateTime.parse("2026-11-12T00:00")
+        val times = JSONArray(); val temps = JSONArray()
+        for (i in 0 until 96 * 3) {
+            val t = start.plusMinutes(15L * i)
+            times.put(t.toString().take(16))
+            temps.put(when (t) {
+                LocalDateTime.parse("2026-11-13T06:15") -> 99.0     // just before the window
+                LocalDateTime.parse("2026-11-14T06:45") -> -40.0    // just after
+                LocalDateTime.parse("2026-11-13T14:00") -> 52.4     // real high
+                LocalDateTime.parse("2026-11-14T06:30") -> 28.6     // real low, exactly at the end
+                else -> 40.0
+            })
+        }
+        val body = JSONObject()
+            .put("current", JSONObject(mapOf("time" to "2026-11-14T09:15", "temperature_2m" to 41.2, "weather_code" to 73, "wind_speed_10m" to 5.0, "wind_gusts_10m" to 9.0, "is_day" to 1)))
+            .put("daily", JSONObject().put("time", JSONArray(listOf("2026-11-12", "2026-11-13", "2026-11-14")))
+                .put("temperature_2m_max", JSONArray(listOf(60, 55, 48.4))).put("temperature_2m_min", JSONArray(listOf(30, 33, 31.2))))
+            .put("minutely_15", JSONObject().put("time", times).put("temperature_2m", temps))
+            .put("utc_offset_seconds", -18000)
+        val w = fetchWeather(Place(43.5, -73.77, "Warrensburg"), false, LocalTime.of(6, 30),
+            FakeWeb(mapOf("https://api.open-meteo.com" to body.toString())))
+        assertEquals(48.4, w.high); assertEquals(31.2, w.low)
+        assertEquals(52.4, w.high24); assertEquals(28.6, w.low24)
+        assertEquals("Snow", w.conditions)
+    }
+}
+
+class SolarTest {
+    private val xml = javaClass.getResource("/hamqsl.xml")!!.readBytes()
+
+    @Test fun parsesReport() {
+        val r = parseSolar(xml)
+        assertEquals(Reading("SFI", "142", Rating.GOOD), r.solar.first())
+        assertEquals(HF_GROUPS, r.hf.map { it.key })
+        assertEquals("Fair", r.hf.first().day.value)
+        assertEquals(Rating.GOOD, r.es.getValue("6m").rating)  // "50MHz ES" = open
+        assertEquals("Closed", r.es.getValue("aurora").value)
+    }
+
+    @Test fun hfOnlySelection() {
+        val r = parseSolar(xml)
+        val text = solarSegments(r, PropChoice(solar = false, hf = setOf("80m-40m", "30m-20m"), es = emptySet()))
+            .flatten().joinToString(" ") { it.text }
+        assertTrue("80m-40m" in text && "30m-20m" in text)
+        assertTrue("17m-15m" !in text && "Es" !in text && "SFI" !in text)
+        assertTrue(solarSegments(r, PropChoice(false, emptySet(), emptySet())).isEmpty())
+    }
+
+    @Test fun fallsBackToHamqsl() {
+        val web = FakeWeb(mapOf("https://www.hamqsl.com" to String(xml)))
+        assertEquals("142", fetchSolar(web).solar.first().value)
+        assertEquals(SOLAR_URLS, web.asked)
+    }
+}
+
+class NewsTest {
+    private val rss = """<rss><channel><title>ARRL - News</title>
+        <item><title>ARRL Announces &amp;amp; New &lt;b&gt;Contest&lt;/b&gt; Rules</title><link>https://www.arrl.org/news/a</link></item>
+        <item><title>Relative</title><link>/news/b</link></item>
+        <item><title>Bad scheme</title><link>javascript:alert(1)</link></item></channel></rss>"""
+    private val atom = """<feed xmlns="http://www.w3.org/2005/Atom"><title>DX-World</title><entry><title>3Y0K Update</title>
+        <link rel="replies" href="https://x/comments"/><link rel="alternate" href="https://www.dx-world.net/3y0k/"/></entry></feed>"""
+    private val home = """<!DOCTYPE html><html><head><link rel="alternate" type="application/rss+xml" href="/news?format=rss"></head></html>"""
+    private val nl = """<rss><channel><title>Newsline</title><item><title>Report 2510</title><guid>https://www.arnewsline.org/r/2510</guid></item></channel></rss>"""
+
+    @Test fun feedsAndLinks() {
+        val web = FakeWeb(mapOf("https://www.arrl.org/arrl.rss" to rss, "https://www.dx-world.net" to atom,
+            "https://www.arnewsline.org/news?format=rss" to nl, "https://www.arnewsline.org" to home))
+        val (title, items) = fetchFeed("https://www.arrl.org/arrl.rss", 5, web)
+        assertEquals("ARRL - News", title)
+        assertEquals("ARRL Announces & New Contest Rules" to "https://www.arrl.org/news/a", items[0])
+        assertEquals("https://www.arrl.org/news/b", items[1].second)
+        assertEquals("", items[2].second)  // javascript: refused
+        assertEquals("https://www.dx-world.net/3y0k/", fetchFeed("https://www.dx-world.net", 5, web).second[0].second)
+        assertEquals("Report 2510", fetchFeed("https://www.arnewsline.org", 5, web).second[0].first)
+
+        val news = fetchNews("ARRL | https://www.arrl.org/arrl.rss\nwww.dx-world.net\nBroken | https://nope.example/rss\n# comment", 2, web)
+        assertEquals(listOf("ARRL", "DX-World", "ARRL"), news.headlines.map { it.source })
+        assertEquals(listOf("Broken: couldn't load"), news.errors)
+    }
+}

@@ -1,0 +1,109 @@
+package net.kd2yfy.hamradiobanner
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import net.kd2yfy.hamradiobanner.core.DEFAULT_FEEDS
+import net.kd2yfy.hamradiobanner.core.ES_ITEMS
+import net.kd2yfy.hamradiobanner.core.HF_GROUPS
+import net.kd2yfy.hamradiobanner.core.PropChoice
+
+val Context.dataStore by preferencesDataStore(name = "settings")
+
+/** Everything the user can set (the same ideas as the desktop app's Settings). */
+data class Prefs(
+    val callsign: String = "N0CALL",
+    val location: String = "",
+    val celsius: Boolean = false,
+    val showWeather: Boolean = true,
+    val showConditions: Boolean = true,
+    val showHiLo: Boolean = true,
+    val show24h: Boolean = false,
+    val dayEnd: String = "06:30",
+    val showSolar: Boolean = true,
+    val propSolar: Boolean = true,
+    val propHf: Set<String> = HF_GROUPS.toSet(),
+    val propEs: Set<String> = ES_ITEMS.map { it.first }.toSet(),
+    val showNews: Boolean = true,
+    val feeds: String = DEFAULT_FEEDS,
+    val perFeed: Int = 5,
+    val textScale: Float = 1f,
+    val keepScreenOn: Boolean = true,
+    val firstRun: Boolean = true,
+) {
+    val propChoice get() = PropChoice(propSolar, propHf, propEs)
+}
+
+private object K {
+    val callsign = stringPreferencesKey("callsign")
+    val location = stringPreferencesKey("location")
+    val celsius = booleanPreferencesKey("celsius")
+    val showWeather = booleanPreferencesKey("show_weather")
+    val showConditions = booleanPreferencesKey("show_conditions")
+    val showHiLo = booleanPreferencesKey("show_hilo")
+    val show24h = booleanPreferencesKey("show_24h")
+    val dayEnd = stringPreferencesKey("day_end")
+    val showSolar = booleanPreferencesKey("solar")
+    val propSolar = booleanPreferencesKey("prop_solar")
+    val propHf = stringSetPreferencesKey("prop_hf")
+    val propEs = stringSetPreferencesKey("prop_es")
+    val showNews = booleanPreferencesKey("rss")
+    val feeds = stringPreferencesKey("rss_feeds")
+    val perFeed = intPreferencesKey("rss_items")
+    val textScale = floatPreferencesKey("text_scale")
+    val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+    val firstRun = booleanPreferencesKey("first_run")
+}
+
+fun Preferences.toPrefs(): Prefs {
+    val d = Prefs()
+    return Prefs(
+        callsign = this[K.callsign] ?: d.callsign,
+        location = this[K.location] ?: d.location,
+        celsius = this[K.celsius] ?: d.celsius,
+        showWeather = this[K.showWeather] ?: d.showWeather,
+        showConditions = this[K.showConditions] ?: d.showConditions,
+        showHiLo = this[K.showHiLo] ?: d.showHiLo,
+        show24h = this[K.show24h] ?: d.show24h,
+        dayEnd = this[K.dayEnd] ?: d.dayEnd,
+        showSolar = this[K.showSolar] ?: d.showSolar,
+        propSolar = this[K.propSolar] ?: d.propSolar,
+        propHf = this[K.propHf] ?: d.propHf,
+        propEs = this[K.propEs] ?: d.propEs,
+        showNews = this[K.showNews] ?: d.showNews,
+        feeds = this[K.feeds] ?: d.feeds,
+        perFeed = this[K.perFeed] ?: d.perFeed,
+        textScale = this[K.textScale] ?: d.textScale,
+        keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
+        firstRun = this[K.firstRun] ?: d.firstRun,
+    )
+}
+
+suspend fun Context.savePrefs(p: Prefs) {
+    dataStore.edit {
+        it[K.callsign] = p.callsign
+        it[K.location] = p.location
+        it[K.celsius] = p.celsius
+        it[K.showWeather] = p.showWeather
+        it[K.showConditions] = p.showConditions
+        it[K.showHiLo] = p.showHiLo
+        it[K.show24h] = p.show24h
+        it[K.dayEnd] = p.dayEnd
+        it[K.showSolar] = p.showSolar
+        it[K.propSolar] = p.propSolar
+        it[K.propHf] = p.propHf
+        it[K.propEs] = p.propEs
+        it[K.showNews] = p.showNews
+        it[K.feeds] = p.feeds
+        it[K.perFeed] = p.perFeed
+        it[K.textScale] = p.textScale
+        it[K.keepScreenOn] = p.keepScreenOn
+        it[K.firstRun] = p.firstRun
+    }
+}

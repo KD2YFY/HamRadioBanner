@@ -1,0 +1,222 @@
+package net.kd2yfy.hamradiobanner
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import net.kd2yfy.hamradiobanner.core.Rating
+import net.kd2yfy.hamradiobanner.core.Weather
+import net.kd2yfy.hamradiobanner.core.solarSegments
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+
+val Bg = Color(0xFF0A0A0F)
+val Panel = Color(0xFF16161E)
+val Amber = Color(0xFFE6A23C)
+val Blue = Color(0xFF409EFF)
+val Green = Color(0xFF67C23A)
+val Red = Color(0xFFF56C6C)
+val HiRed = Color(0xFFFF5F5F)
+val LoBlue = Color(0xFF5FAFFF)
+val Muted = Color(0xFF9AA4B2)
+val Dim = Color(0xFF888888)
+
+fun ratingColor(r: Rating) = when (r) {
+    Rating.GOOD -> Green; Rating.FAIR -> Amber; Rating.POOR -> Red; Rating.DIM -> Dim; Rating.PLAIN -> Color.White
+}
+
+private val HMS = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val DATE = DateTimeFormatter.ofPattern("EEE yyyy-MM-dd")
+
+/**
+ * The shack display: callsign, big UTC and local clocks, weather, and scrolling propagation and
+ * news tickers. Sizes follow the screen, so it works on a phone or a wall-mounted tablet.
+ */
+@Composable
+fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
+    val weather by vm.weather.collectAsStateWithLifecycle()
+    val solar by vm.solar.collectAsStateWithLifecycle()
+    val news by vm.news.collectAsStateWithLifecycle()
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = ZonedDateTime.now()
+            delay(1000 - System.currentTimeMillis() % 1000)
+        }
+    }
+    var showHeadlines by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg).padding(horizontal = 20.dp, vertical = 12.dp)) {
+        val wide = maxWidth > maxHeight
+        // One "unit" of text size that scales with the screen and the Text size setting.
+        val u = ((if (wide) maxWidth.value / 40f else maxWidth.value / 22f) * p.textScale)
+        fun s(x: Float): TextUnit = (u * x).sp
+        val local = now.withZoneSameInstant(ZoneId.systemDefault())
+        val utc = now.withZoneSameInstant(ZoneOffset.UTC)
+        val zoneName = ZoneId.systemDefault().id.substringAfterLast('/').replace('_', ' ')
+
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.callsign, color = Amber, fontSize = s(1.6f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Spacer(Modifier.weight(1f))
+                Text(local.format(DATE), color = Dim, fontSize = s(0.8f), fontFamily = FontFamily.Monospace)
+                IconButton(onClick = { vm.refreshAll() }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Muted) }
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings", tint = Muted) }
+            }
+            val clocks = @Composable {
+                Clock("UTC", utc.format(HMS), Blue, s(0.8f), s(if (wide) 3.2f else 3f))
+                if (wide) Spacer(Modifier.width(32.dp))
+                Clock(zoneName, local.format(HMS), Amber, s(0.8f), s(if (wide) 3.2f else 3f))
+            }
+            if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { clocks() }
+            else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { clocks() }
+
+            if (p.showWeather) {
+                val w = weather.data
+                if (w == null) Text(weather.message, color = Dim, fontSize = s(0.9f))
+                else Text(weatherLine(w, p, s(0.75f)), color = Color.White, fontSize = s(1.3f), fontWeight = FontWeight.Bold)
+            }
+            if (p.showSolar) {
+                val r = solar.data
+                val text = if (r == null) AnnotatedString(solar.message) else solarLine(r, p)
+                Ticker(text, s(0.9f), Modifier.tickerBox())
+            }
+            if (p.showNews) {
+                val n = news.data
+                val text = if (n == null) AnnotatedString(news.message) else buildAnnotatedString {
+                    withStyle(SpanStyle(color = Blue)) { append("📰 NEWS  ") }
+                    n.headlines.forEach {
+                        withStyle(SpanStyle(color = Amber)) { append("${it.source} ▸ ") }
+                        withStyle(SpanStyle(color = Color.White)) { append(it.title) }
+                        withStyle(SpanStyle(color = Dim)) { append("   •   ") }
+                    }
+                    n.errors.forEach { withStyle(SpanStyle(color = Dim)) { append("$it   •   ") } }
+                }
+                // Tap the news row to see the headlines as a list and open one to read it.
+                Ticker(text, s(0.9f), Modifier.tickerBox().clickable { showHeadlines = true })
+            }
+        }
+    }
+
+    if (showHeadlines) {
+        val uri = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { showHeadlines = false },
+            confirmButton = { TextButton(onClick = { showHeadlines = false }) { Text("Close") } },
+            title = { Text("Headlines") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(news.data?.headlines.orEmpty()) { h ->
+                        Column(Modifier.fillMaxWidth().clickable(enabled = h.link.isNotEmpty()) {
+                            runCatching { uri.openUri(h.link) }
+                        }) {
+                            Text(h.source, color = Amber, fontSize = 12.sp)
+                            Text(h.title, color = Color.White, fontSize = 15.sp)
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+private fun Modifier.tickerBox() = this.fillMaxWidth()
+    .background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+
+@Composable
+private fun Clock(label: String, time: String, color: Color, labelSize: TextUnit, timeSize: TextUnit) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(label, color = color, fontSize = labelSize, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp, bottom = 6.dp))
+        Text(time, color = color, fontSize = timeSize, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Ticker(text: AnnotatedString, size: TextUnit, modifier: Modifier) {
+    Text(text, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+        maxLines = 1, softWrap = false,
+        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 55.dp))
+}
+
+private fun weatherLine(w: Weather, p: Prefs, small: TextUnit) = buildAnnotatedString {
+    withStyle(SpanStyle(color = Green, fontSize = small)) { append("WX ") }
+    if (w.place.isNotEmpty()) append("${w.place} ")
+    append("${w.now.roundToInt()}°")
+    if (p.showConditions && w.conditions.isNotEmpty()) withStyle(SpanStyle(color = Color(0xFFB8C7DD))) { append("  ${w.conditions}") }
+    if (p.showHiLo) {
+        withStyle(SpanStyle(color = HiRed)) { append("  H:${w.high.roundToInt()}°") }
+        withStyle(SpanStyle(color = LoBlue)) { append(" L:${w.low.roundToInt()}°") }
+    }
+    val hi24 = w.high24
+    val lo24 = w.low24
+    if (p.show24h && hi24 != null && lo24 != null) {
+        val end = w.windowEnd.toLocalTime()
+        val h = end.hour % 12
+        withStyle(SpanStyle(color = Dim, fontSize = small)) {
+            append("  24h→${if (h == 0) 12 else h}:${"%02d".format(end.minute)}${if (end.hour < 12) "a" else "p"} ")
+        }
+        withStyle(SpanStyle(color = HiRed)) { append("H:${hi24.roundToInt()}°") }
+        withStyle(SpanStyle(color = LoBlue)) { append(" L:${lo24.roundToInt()}°") }
+    }
+}
+
+private fun solarLine(r: net.kd2yfy.hamradiobanner.core.SolarReport, p: Prefs) = buildAnnotatedString {
+    withStyle(SpanStyle(color = Amber)) { append("☀ SOLAR") }
+    val groups = solarSegments(r, p.propChoice)
+    if (groups.isEmpty()) {
+        withStyle(SpanStyle(color = Dim)) { append("  nothing selected - see Settings") }
+        return@buildAnnotatedString
+    }
+    groups.forEach { g ->
+        withStyle(SpanStyle(color = Color(0xFF4A4A5A))) { append("  │  ") }
+        g.forEachIndexed { i, seg ->
+            if (i > 0 && seg.text != "/" && g[i - 1].text != "/") append(" ")
+            withStyle(SpanStyle(color = if (seg.label) Muted else ratingColor(seg.rating))) { append(seg.text) }
+        }
+    }
+}
