@@ -63,6 +63,7 @@ DEFAULTS = {
     "location": "",           # blank = detect from IP; or "City, State" or "lat, lon"
     "screens": "one",         # one = a single banner; all = a banner on every monitor
     "auto_update": "no",      # yes = install new versions without asking
+    "beta_updates": "no",     # yes = also tell me about test versions (pre-releases)
     "solar": "no",            # yes = scrolling solar/propagation ticker under the clock
     "ticker_speed": "normal", # slow, normal or fast
     # Which parts of the solar/propagation ticker to show (comma lists; blank = none)
@@ -1245,14 +1246,9 @@ def self_update_mode():
     return "source"
 
 
-def check_for_update():
-    """Return {'version', 'page', 'download'} for a newer GitHub release, or None.
+def _release_info(res):
+    """{'version', 'page', 'download', 'date', 'prerelease'} for one GitHub release.
     'download' is empty when this copy can't install it by itself."""
-    res = requests.get(RELEASES_API, timeout=10,
-                       headers={"Accept": "application/vnd.github+json"}).json()
-    latest = res.get("tag_name", "")
-    if _version_tuple(latest) <= _version_tuple(__version__):
-        return None
     download = ""
     mode = self_update_mode()
     if mode == "app":
@@ -1260,7 +1256,31 @@ def check_for_update():
                          if a.get("name") == _platform_zip()), "")
     elif mode == "source":
         download = res.get("zipball_url", "")
-    return {"version": latest, "page": res.get("html_url") or RELEASES_PAGE, "download": download}
+    return {"version": res.get("tag_name", ""), "page": res.get("html_url") or RELEASES_PAGE,
+            "download": download, "date": (res.get("published_at") or "")[:10],
+            "prerelease": bool(res.get("prerelease"))}
+
+
+def list_releases(limit=15):
+    """Recent releases, newest first (including test versions), for Settings > Updates."""
+    url = RELEASES_API.rsplit("/latest", 1)[0] + f"?per_page={limit}"
+    res = requests.get(url, timeout=10, headers={"Accept": "application/vnd.github+json"})
+    res.raise_for_status()
+    out = [_release_info(r) for r in res.json() if not r.get("draft")]
+    return sorted(out, key=lambda r: _version_tuple(r["version"]), reverse=True)
+
+
+def check_for_update(include_test=False):
+    """Return info about a newer GitHub release, or None. With include_test, test versions
+    (pre-releases) count too."""
+    if include_test:
+        newest = next(iter(list_releases(10)), None)
+    else:
+        newest = _release_info(requests.get(RELEASES_API, timeout=10,
+                                            headers={"Accept": "application/vnd.github+json"}).json())
+    if not newest or _version_tuple(newest["version"]) <= _version_tuple(__version__):
+        return None
+    return newest
 
 
 def _extract(zip_path, dest):
@@ -1750,6 +1770,8 @@ def settings_style():
 
 
 class SettingsDialog(QDialog):
+    _versions_ready = pyqtSignal(object)
+
     def __init__(self, config, parent=None, first_run=False, ctl=None):
         super().__init__(parent)
         self.ctl = ctl
@@ -2062,6 +2084,38 @@ class SettingsDialog(QDialog):
         updates.insertRow(0, "Version:", QLabel(f"<b>{__version__}</b>"))
         updates.addRow("", tools)
 
+        self.beta_updates = QCheckBox("Also tell me about test versions (pre-releases)")
+        self.beta_updates.setChecked(_yes(config.get("beta_updates")))
+        self.beta_updates.setToolTip("Test versions get new features first, but may have rough edges.")
+        updates.addRow("Early access:", self.beta_updates)
+
+        # Every recent version, to go back to an earlier one or try a test version.
+        from PyQt6.QtWidgets import QListWidget, QListWidgetItem
+        self._QListWidgetItem = QListWidgetItem
+        self.versions = QListWidget()
+        self.versions.setMinimumHeight(150)
+        self.versions.setStyleSheet("QListWidget { background: #2a2a35; color: #ffffff; border: 1px solid #4a4a5a;"
+                                    " border-radius: 5px; font-size: 13px; }"
+                                    " QListWidget::item { padding: 5px 8px; }"
+                                    " QListWidget::item:selected { background: #409EFF; }")
+        self.versions.addItem("Open this tab to load the list…")
+        self.versions.itemSelectionChanged.connect(self._version_selected)
+        updates.addRow("Available:", self.versions)
+        vrow = QHBoxLayout()
+        self.install_button = QPushButton("Install this version")
+        self.install_button.setEnabled(False)
+        self.install_button.clicked.connect(self._install_selected)
+        self.notes_button = QPushButton("What's new")
+        self.notes_button.setEnabled(False)
+        self.notes_button.clicked.connect(lambda: self._selected() and QDesktopServices.openUrl(QUrl(self._selected()["page"])))
+        vrow.addWidget(self.install_button)
+        vrow.addWidget(self.notes_button)
+        vrow.addStretch(1)
+        updates.addRow("", vrow)
+        self._versions_loaded = False
+        self._versions_ready.connect(self._show_versions)
+        self.tabs.currentChanged.connect(lambda i: self.tabs.tabText(i) == "Updates" and self._load_versions())
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -2165,6 +2219,64 @@ class SettingsDialog(QDialog):
                      f"({w.get('readings24', 0)} readings)")
         QMessageBox.information(self, "Test station", "\n".join(lines))
 
+    # --- Updates tab: available versions ---
+    def _load_versions(self):
+        if self._versions_loaded:
+            return
+        self._versions_loaded = True
+        self.versions.clear()
+        self.versions.addItem("Loading…")
+
+        def work():
+            try:
+                self._versions_ready.emit(list_releases())
+            except Exception as e:
+                self._versions_ready.emit(str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_versions(self, result):
+        self.versions.clear()
+        if isinstance(result, str):
+            self.versions.addItem("Couldn't reach GitHub to list versions.")
+            self._versions_loaded = False  # try again next time the tab opens
+            return
+        current = _version_tuple(__version__)
+        for info in result:
+            label = f"{info['version']}    {info['date']}"
+            if info["prerelease"]:
+                label += "    (test version)"
+            if _version_tuple(info["version"]) == current:
+                label += "    ← you have this"
+            item = self._QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, info)
+            self.versions.addItem(item)
+
+    def _selected(self):
+        items = self.versions.selectedItems()
+        return items[0].data(Qt.ItemDataRole.UserRole) if items else None
+
+    def _version_selected(self):
+        info = self._selected()
+        self.notes_button.setEnabled(bool(info))
+        mine = info and _version_tuple(info["version"]) == _version_tuple(__version__)
+        self.install_button.setEnabled(bool(info and info.get("download") and not mine and self.ctl))
+        if info and not info.get("download") and not mine:
+            self.install_button.setToolTip("This copy can't install versions itself - use What's new to download it.")
+
+    def _install_selected(self):
+        info = self._selected()
+        if not info:
+            return
+        older = _version_tuple(info["version"]) < _version_tuple(__version__)
+        note = ("This is an older version than the one you have. Your settings are kept.\n\n" if older else "")
+        if info["prerelease"]:
+            note += "This is a test version: new features, but it may have rough edges.\n\n"
+        if QMessageBox.question(self, "Install version", f"Install {info['version']} now?\n\n{note}"
+                                "The banner will restart in a few seconds.") != QMessageBox.StandardButton.Yes:
+            return
+        self.reject()
+        self.ctl.install_version(info)
+
     def _check_updates(self):
         self.check_button.setEnabled(False)
         self.check_button.setText("Checking…")
@@ -2255,6 +2367,7 @@ class SettingsDialog(QDialog):
             self.config.set(key, box.value())
         self.config.set("screens", "all" if self.screens.currentIndex() == 1 else "one")
         self.config.set("auto_update", "yes" if self.auto_update.isChecked() else "no")
+        self.config.set("beta_updates", "yes" if self.beta_updates.isChecked() else "no")
         self.config.set("on_top", "yes" if self.on_top.isChecked() else "no")
         self.config.set("dock", "yes" if self.dock.isChecked() else "no")
         self.config.set("solar", "yes" if self.solar.isChecked() else "no")
@@ -2693,7 +2806,7 @@ class Controller(QObject):
         Settings button) always answers: up to date, offer to install, or why it failed."""
         def work():
             try:
-                found = check_for_update()
+                found = check_for_update(_yes(self.config.get("beta_updates")))
             except Exception as e:  # offline, GitHub down, rate-limited... try again tomorrow
                 print(f"Update check failed: {e}", file=sys.stderr)
                 if manual:
@@ -2764,6 +2877,13 @@ class Controller(QObject):
             self.install_update()
         elif self.update_info:
             QDesktopServices.openUrl(QUrl(self.update_info["page"]))
+
+    def install_version(self, info):
+        """Install a version picked in Settings > Updates (newer, older or a test version)."""
+        if self._updating or not info.get("download"):
+            return
+        self.update_info = info
+        self.install_update()
 
     def install_update(self):
         if self._updating:
