@@ -56,7 +56,9 @@ class MainActivity : ComponentActivity() {
             BackHandler { showSettings = false }
             SettingsScreen(p, onSave = { vm.save(it.copy(firstRun = false)); showSettings = false; vm.refreshAll() },
                 onCancel = if (p.firstRun) null else ({ showSettings = false }),
-                onTest = { draft -> vm.testStation(draft) })
+                onTest = { draft -> vm.testStation(draft) },
+                backgroundFile = vm.backgroundFile, installedVersion = vm.installedVersion,
+                loadReleases = { net.kd2yfy.hamradiobanner.core.fetchReleases() })
         } else {
             ShackDisplay(vm, p, onSettings = { showSettings = true })
         }

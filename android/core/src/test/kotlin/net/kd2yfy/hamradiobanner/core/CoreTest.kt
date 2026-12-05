@@ -179,3 +179,26 @@ class VhfTest {
         assertTrue(solarSegments(report.copy(vhf = v), PropChoice(solar = false, vhf = false, hf = emptySet(), es = emptySet())).isEmpty())
     }
 }
+
+class ReleasesTest {
+    @Test fun versionsSortLikeTheDesktop() {
+        assertTrue(compareVersions("v1.8.0", "1.8.0-beta.2") > 0)
+        assertTrue(compareVersions("1.8.0-beta.2", "v1.8.0-beta.1") > 0)
+        assertTrue(compareVersions("v1.10.0", "v1.9.9") > 0)
+        assertEquals(0, compareVersions("v1.7.3", "1.7.3"))
+    }
+
+    @Test fun listAndNewer() {
+        val json = """[
+          {"tag_name":"v1.7.3","published_at":"2026-12-02T16:00:00Z","prerelease":false,"html_url":"p173","assets":[{"name":"HamRadioBanner-Windows.zip","browser_download_url":"w"}]},
+          {"tag_name":"v1.8.0-beta.2","published_at":"2026-12-06T10:00:00Z","prerelease":true,"html_url":"pb2","assets":[{"name":"HamRadioBanner-Android.apk","browser_download_url":"apk-b2"}]},
+          {"tag_name":"v1.8.0-beta.1","published_at":"2026-12-05T12:00:00Z","prerelease":true,"html_url":"pb1","assets":[{"name":"HamRadioBanner-Android.apk","browser_download_url":"apk-b1"}]},
+          {"tag_name":"v9.9.9","draft":true,"assets":[]}]"""
+        val rel = fetchReleases(Fetcher { url, _ -> Response(url, 200, json.toByteArray()) })
+        assertEquals(listOf("v1.8.0-beta.2", "v1.8.0-beta.1", "v1.7.3"), rel.map { it.version })
+        assertEquals("apk-b2", rel[0].apk); assertEquals("", rel[2].apk)
+        assertEquals("v1.8.0-beta.2", newerRelease(rel, "1.8.0-beta.1", includeTest = true)?.version)
+        assertEquals(null, newerRelease(rel, "1.8.0-beta.1", includeTest = false))   // only test versions are newer
+        assertEquals(null, newerRelease(rel, "1.8.0-beta.2", includeTest = true))
+    }
+}

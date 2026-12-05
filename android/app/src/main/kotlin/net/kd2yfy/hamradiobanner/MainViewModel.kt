@@ -28,6 +28,9 @@ import net.kd2yfy.hamradiobanner.core.StationSource
 import net.kd2yfy.hamradiobanner.core.aprsLatest
 import net.kd2yfy.hamradiobanner.core.recordReading
 import net.kd2yfy.hamradiobanner.core.withStation
+import net.kd2yfy.hamradiobanner.core.Release
+import net.kd2yfy.hamradiobanner.core.fetchReleases
+import net.kd2yfy.hamradiobanner.core.newerRelease
 import kotlin.math.roundToInt
 
 /** Latest data for the display; null data with a message means "loading" or "couldn't get it". */
@@ -41,6 +44,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val weather = MutableStateFlow(Loaded<Weather>())
     val solar = MutableStateFlow(Loaded<SolarReport>())
     val news = MutableStateFlow(Loaded<NewsResult>())
+    /** A newer version to offer on the display, if there is one. */
+    val update = MutableStateFlow<Release?>(null)
+    val installedVersion: String = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
+    }.getOrDefault("0")
+    /** The picture chosen as the display's background (copied into the app). */
+    val backgroundFile get() = java.io.File(getApplication<Application>().filesDir, "background.jpg")
     private val refreshTick = MutableStateFlow(0)
 
     init {
@@ -58,6 +68,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAprsSampler()
+        // Check GitHub for a newer release shortly after start, then once a day.
+        loop({ p -> p.betaUpdates }, 24 * 60) { test ->
+            runCatching { update.value = newerRelease(fetchReleases(), installedVersion, test) }
+        }
         loop({ p -> if (p.showSolar) p.location to p.propVhf else null }, 60) { (loc, vhf) ->
             try {
                 // The VHF outlook uses your location (aurora chance overhead/north, day or night).

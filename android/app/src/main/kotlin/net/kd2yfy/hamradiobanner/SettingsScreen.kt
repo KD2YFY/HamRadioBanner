@@ -37,6 +37,18 @@ import androidx.compose.ui.unit.sp
 import net.kd2yfy.hamradiobanner.core.ES_ITEMS
 import net.kd2yfy.hamradiobanner.core.HF_GROUPS
 import net.kd2yfy.hamradiobanner.core.StationSource
+import net.kd2yfy.hamradiobanner.core.Release
+import net.kd2yfy.hamradiobanner.core.compareVersions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import java.io.File
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -50,11 +62,52 @@ import kotlin.math.roundToInt
 /** Settings: edits a copy, saved together with Save (so typing doesn't trigger downloads). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Unit)?, onTest: (Prefs) -> String) {
+fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Unit)?, onTest: (Prefs) -> String,
+                   backgroundFile: File, installedVersion: String, loadReleases: () -> List<Release>) {
     var p by remember { mutableStateOf(initial) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var releases by remember { mutableStateOf<List<Release>?>(null) }
+    var releasesError by remember { mutableStateOf(false) }
+    var showReleases by remember { mutableStateOf(false) }
+    // Pick a background picture; the app keeps its own copy, so deleting the photo doesn't break it.
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { input -> backgroundFile.outputStream().use { input.copyTo(it) } }
+                }.isSuccess
+            }
+            if (ok) p = p.copy(bgImage = System.currentTimeMillis())
+        }
+    }
+    if (showReleases) {
+        AlertDialog(onDismissRequest = { showReleases = false }, title = { Text("Available versions") },
+            confirmButton = { TextButton(onClick = { showReleases = false }) { Text("Close") } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Tap a version to download it; your browser then offers to install it. To go back to an " +
+                        "older version, uninstall the app first (Android doesn't allow installing an older version over a newer one).",
+                        color = Muted, fontSize = 12.sp)
+                    when {
+                        releasesError -> Text("Couldn't reach GitHub to list versions.", color = Dim)
+                        releases == null -> Text("Loading…", color = Dim)
+                        else -> releases!!.filter { it.apk.isNotEmpty() }.forEach { r ->
+                            val mine = compareVersions(r.version, installedVersion) == 0
+                            Column(Modifier.fillMaxWidth().clickable(enabled = !mine) { runCatching { uriHandler.openUri(r.apk) } }
+                                .padding(vertical = 4.dp)) {
+                                Text(r.version + if (r.prerelease) "  (test version)" else "", color = if (mine) Muted else Color.White,
+                                    fontWeight = FontWeight.Bold)
+                                Text(r.date + if (mine) "  · you have this" else "", color = Muted, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            })
+    }
     testResult?.let { msg ->
         AlertDialog(onDismissRequest = { testResult = null }, title = { Text("Test station") }, text = { Text(msg) },
             confirmButton = { TextButton(onClick = { testResult = null }) { Text("OK") } })
@@ -155,6 +208,39 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Text("Text size: ${(p.textScale * 100).roundToInt()}%", color = Color.White)
         Slider(p.textScale, { p = p.copy(textScale = (it * 20).roundToInt() / 20f) }, valueRange = 0.6f..1.6f)
         Toggle("Keep the screen on (shack display)", p.keepScreenOn) { p = p.copy(keepScreenOn = it) }
+
+        Text("Background", color = Color.White)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(0xFF0A0A0F, 0xFF000000, 0xFF0B1A33, 0xFF0F2A1D, 0xFF2A1030, 0xFF2B2B2B).forEach { c ->
+                val chosen = p.bgImage == 0L && p.bgColor == c
+                Box(Modifier.size(38.dp).background(Color(c), RoundedCornerShape(8.dp))
+                    .border(2.dp, if (chosen) Amber else Color(0xFF4A4A5A), RoundedCornerShape(8.dp))
+                    .clickable { p = p.copy(bgColor = c, bgImage = 0) })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = {
+                pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Text(if (p.bgImage > 0) "Choose another picture" else "Use a picture…") }
+            if (p.bgImage > 0) OutlinedButton(onClick = { p = p.copy(bgImage = 0) }) { Text("Remove picture") }
+        }
+        if (p.bgImage > 0) {
+            Text("Darken picture: ${(p.bgDim * 100).roundToInt()}%", color = Color.White)
+            Slider(p.bgDim, { p = p.copy(bgDim = it) }, valueRange = 0f..0.9f)
+        }
+        Text("Ticker band: ${(p.tickerOpacity * 100).roundToInt()}% solid", color = Color.White)
+        Slider(p.tickerOpacity, { p = p.copy(tickerOpacity = it) }, valueRange = 0f..1f)
+
+        Section("Updates")
+        Text("Version $installedVersion", color = Color.White)
+        Toggle("Also tell me about test versions (pre-releases)", p.betaUpdates) { p = p.copy(betaUpdates = it) }
+        OutlinedButton(onClick = {
+            showReleases = true; releases = null; releasesError = false
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { loadReleases() } }
+                    .onSuccess { releases = it }.onFailure { releasesError = true }
+            }
+        }) { Text("Available versions…") }
 
         HorizontalDivider(color = Color(0xFF3A3A4A))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

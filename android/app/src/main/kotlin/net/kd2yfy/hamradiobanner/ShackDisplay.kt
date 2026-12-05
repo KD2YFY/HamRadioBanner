@@ -1,7 +1,13 @@
 package net.kd2yfy.hamradiobanner
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,8 +96,20 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
         }
     }
     var showHeadlines by remember { mutableStateOf(false) }
+    val update by vm.update.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    val band = Panel.copy(alpha = p.tickerOpacity)
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Bg).padding(horizontal = 20.dp, vertical = 12.dp)) {
+    // Background: a solid colour, or the chosen picture darkened so the text stays readable.
+    val picture = remember(p.bgImage) { if (p.bgImage > 0) loadBackground(vm.backgroundFile) else null }
+    Box(Modifier.fillMaxSize().background(Color(p.bgColor))) {
+        if (picture != null) {
+            Image(picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = p.bgDim)))
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp)) {
         val wide = maxWidth > maxHeight
         // One "unit" of text size that scales with the screen and the Text size setting.
         val u = ((if (wide) maxWidth.value / 40f else maxWidth.value / 22f) * p.textScale)
@@ -105,6 +123,11 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                 Text(p.callsign, color = Amber, fontSize = s(1.6f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.weight(1f))
                 Text(local.format(DATE), color = Dim, fontSize = s(0.8f), fontFamily = FontFamily.Monospace)
+                update?.let { u ->
+                    TextButton(onClick = { runCatching { uriHandler.openUri(u.apk.ifEmpty { u.page }) } }) {
+                        Text("⬆ Update ${u.version}", color = Amber, fontWeight = FontWeight.Bold)
+                    }
+                }
                 IconButton(onClick = { vm.refreshAll() }) { Icon(Icons.Filled.Refresh, "Refresh", tint = Muted) }
                 IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings", tint = Muted) }
             }
@@ -124,7 +147,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
             if (p.showSolar) {
                 val r = solar.data
                 val text = if (r == null) AnnotatedString(solar.message) else solarLine(r, p)
-                Ticker(text, s(0.9f), Modifier.tickerBox())
+                Ticker(text, s(0.9f), Modifier.tickerBox(band))
             }
             if (p.showNews) {
                 val n = news.data
@@ -138,7 +161,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                     n.errors.forEach { withStyle(SpanStyle(color = Dim)) { append("$it   •   ") } }
                 }
                 // Tap the news row to see the headlines as a list and open one to read it.
-                Ticker(text, s(0.9f), Modifier.tickerBox().clickable { showHeadlines = true })
+                Ticker(text, s(0.9f), Modifier.tickerBox(band).clickable { showHeadlines = true })
             }
         }
     }
@@ -165,8 +188,18 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
     }
 }
 
-private fun Modifier.tickerBox() = this.fillMaxWidth()
-    .background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+private fun Modifier.tickerBox(band: Color) = this.fillMaxWidth()
+    .background(band, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+
+/** Load the background picture, scaled down so a big photo doesn't use lots of memory. */
+fun loadBackground(file: java.io.File): ImageBitmap? = runCatching {
+    if (!file.exists()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2560) sample *= 2
+    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}.getOrNull()
 
 @Composable
 private fun Clock(label: String, time: String, color: Color, labelSize: TextUnit, timeSize: TextUnit) {

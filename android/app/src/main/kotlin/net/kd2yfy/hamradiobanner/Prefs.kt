@@ -43,6 +43,11 @@ data class Prefs(
     val perFeed: Int = 5,
     val textScale: Float = 1f,
     val keepScreenOn: Boolean = true,
+    val bgColor: Long = 0xFF0A0A0F,          // solid background colour (ARGB)
+    val bgImage: Long = 0,                   // 0 = no picture; otherwise when the picture was chosen
+    val bgDim: Float = 0.45f,                // how much to darken a picture so text stays readable
+    val tickerOpacity: Float = 0.85f,        // how solid the band behind the tickers is
+    val betaUpdates: Boolean = false,        // also tell me about test versions
     val firstRun: Boolean = true,
 ) {
     val propChoice get() = PropChoice(solar = propSolar, vhf = propVhf, hf = propHf, es = propEs)
@@ -74,6 +79,11 @@ private object K {
     val perFeed = intPreferencesKey("rss_items")
     val textScale = floatPreferencesKey("text_scale")
     val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+    val bgColor = androidx.datastore.preferences.core.longPreferencesKey("bg_color")
+    val bgImage = androidx.datastore.preferences.core.longPreferencesKey("bg_image")
+    val bgDim = floatPreferencesKey("bg_dim")
+    val tickerOpacity = floatPreferencesKey("ticker_opacity")
+    val betaUpdates = booleanPreferencesKey("beta_updates")
     val firstRun = booleanPreferencesKey("first_run")
 }
 
@@ -103,6 +113,11 @@ fun Preferences.toPrefs(): Prefs {
         perFeed = this[K.perFeed] ?: d.perFeed,
         textScale = this[K.textScale] ?: d.textScale,
         keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
+        bgColor = this[K.bgColor] ?: d.bgColor,
+        bgImage = this[K.bgImage] ?: d.bgImage,
+        bgDim = this[K.bgDim] ?: d.bgDim,
+        tickerOpacity = this[K.tickerOpacity] ?: d.tickerOpacity,
+        betaUpdates = this[K.betaUpdates] ?: d.betaUpdates,
         firstRun = this[K.firstRun] ?: d.firstRun,
     )
 }
@@ -132,6 +147,11 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.perFeed] = p.perFeed
         it[K.textScale] = p.textScale
         it[K.keepScreenOn] = p.keepScreenOn
+        it[K.bgColor] = p.bgColor
+        it[K.bgImage] = p.bgImage
+        it[K.bgDim] = p.bgDim
+        it[K.tickerOpacity] = p.tickerOpacity
+        it[K.betaUpdates] = p.betaUpdates
         it[K.firstRun] = p.firstRun
     }
 }
