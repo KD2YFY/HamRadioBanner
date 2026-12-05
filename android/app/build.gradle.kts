@@ -7,7 +7,7 @@ plugins {
 // The release build passes -PappVersion=1.8.0; local builds are "0.0.0-dev".
 val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.0.0-dev"
 val versionNumbers = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)?.destructured
-val appVersionCode = versionNumbers?.let { (a, b, c) -> a.toInt() * 10000 + b.toInt() * 100 + c.toInt() } ?: 1
+val appVersionCode = (versionNumbers?.let { (a, b, c) -> a.toInt() * 10000 + b.toInt() * 100 + c.toInt() } ?: 1).coerceAtLeast(1)
 
 android {
     namespace = "net.kd2yfy.hamradiobanner"
