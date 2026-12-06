@@ -233,6 +233,8 @@ jobs:
 
             **Android:** download `HamRadioBanner-Android.apk` on your phone or tablet and open it to install (allow installs from your browser if asked). It updates itself after that.
 
+            If Play Protect says the app is harmful or unrecognised, tap **More details → Install anyway**. It warns about apps that aren't from the Play Store and can update themselves; Ham Radio Banner is open source with no ads or tracking.
+
             No Python needed. See the README for first-run tips.
           files: |
             HamRadioBanner-*.zip
