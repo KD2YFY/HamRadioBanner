@@ -88,7 +88,7 @@ If you used the script before and switch to a package, remove the old copy first
 2. Open the downloaded file and tap **Install**. If Android asks, allow your browser to install apps.
 3. Open **Ham Radio Banner** and enter your callsign in its Settings.
 
-> **"Harmful app blocked" / Play Protect warning:** Google Play Protect warns about apps it hasn't reviewed yet, especially ones installed outside the Play Store that can update themselves. Ham Radio Banner is open source, has no ads or tracking, and only uses the internet (for weather, solar data, news and update checks) and permission to install its own updates. To install it anyway, tap **More details → Install anyway**. If Play Protect asks to scan the app, you can tap **Don't send** or **Scan app**; either is fine. A review request has been sent to Google so the warning should go away.
+> **"Harmful app blocked" / Play Protect warning:** Google Play Protect warns about apps it hasn't reviewed yet, especially ones installed outside the Play Store that can update themselves. Ham Radio Banner is open source, has no ads or tracking, and only uses the internet (for weather, solar data, news and update checks) and permission to install its own updates. To install it anyway, tap **More details → Install anyway**. If Play Protect asks to scan the app, you can tap **Don't send** or **Scan app**; either is fine.
 
 The Android app has the same clocks, weather (including your own station), propagation, VHF outlook and news, plus a custom background. It checks for updates daily and can install them by itself (**Settings → Updates**). Its **Get it on your computer** button shares the desktop downloads.
 
