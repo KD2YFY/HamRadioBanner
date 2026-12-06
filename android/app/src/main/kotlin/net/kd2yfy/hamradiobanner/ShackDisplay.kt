@@ -45,6 +45,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -144,8 +145,10 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
 
             if (p.showWeather) {
                 val w = weather.data
-                if (w == null) Text(weather.message, color = Dim, fontSize = s(0.9f))
-                else Text(weatherLine(w, p, s(0.75f)), color = Color.White, fontSize = s(1.3f), fontWeight = FontWeight.Bold)
+                val centred = Modifier.fillMaxWidth()
+                if (w == null) Text(weather.message, centred, color = Dim, fontSize = s(0.9f), textAlign = TextAlign.Center)
+                else Text(weatherLine(w, p, s(0.75f)), centred, color = Color.White, fontSize = s(1.3f),
+                          fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
             if (p.showSolar) {
                 val r = solar.data
