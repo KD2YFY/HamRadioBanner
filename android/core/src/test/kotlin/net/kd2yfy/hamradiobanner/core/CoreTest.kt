@@ -66,12 +66,17 @@ class WeatherTest {
         val body = JSONObject()
             .put("current", JSONObject(mapOf("time" to "2026-11-14T09:15", "temperature_2m" to 41.2, "weather_code" to 73, "wind_speed_10m" to 5.0, "wind_gusts_10m" to 9.0, "is_day" to 1)))
             .put("daily", JSONObject().put("time", JSONArray(listOf("2026-11-12", "2026-11-13", "2026-11-14")))
-                .put("temperature_2m_max", JSONArray(listOf(60, 55, 48.4))).put("temperature_2m_min", JSONArray(listOf(30, 33, 31.2))))
+                .put("temperature_2m_max", JSONArray(listOf(60, 55, 48.4))).put("temperature_2m_min", JSONArray(listOf(30, 33, 31.2)))
+                .put("sunrise", JSONArray(listOf("2026-11-12T06:50", "2026-11-13T06:51", "2026-11-14T06:52")))
+                .put("sunset", JSONArray(listOf("2026-11-12T16:30", "2026-11-13T16:29", "2026-11-14T16:28"))))
             .put("minutely_15", JSONObject().put("time", times).put("temperature_2m", temps))
             .put("utc_offset_seconds", -18000)
         val w = fetchWeather(Place(43.5, -73.77, "Warrensburg"), false, LocalTime.of(6, 30),
             FakeWeb(mapOf("https://api.open-meteo.com" to body.toString())))
         assertEquals(48.4, w.high); assertEquals(31.2, w.low)
+        assertEquals("↑6:52a ↓4:28p", w.sunText(false))
+        assertEquals("↑1152z ↓2128z", w.sunText(true))
+        assertEquals(null, w.copy(sunrise = null).sunText(false))
         assertEquals(52.4, w.high24); assertEquals(28.6, w.low24)
         assertEquals("Snow", w.conditions)
     }

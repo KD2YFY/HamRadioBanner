@@ -26,6 +26,9 @@ data class Weather(
     val readings24: Int = 0,
     /** Why a chosen station couldn't be used, e.g. "Ambient Weather rejected the API key". */
     val stationNote: String? = null,
+    /** Today's sunrise and sunset at the weather location, in its local time. */
+    val sunrise: LocalDateTime? = null,
+    val sunset: LocalDateTime? = null,
 )
 
 private val US_STATES = mapOf(
@@ -127,7 +130,7 @@ fun windowEnd(nowLocal: LocalDateTime, dayEnd: LocalTime): LocalDateTime {
 fun fetchWeather(place: Place, celsius: Boolean, dayEnd: LocalTime, fetch: Fetcher = Http): Weather {
     val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
         "&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day" +
-        "&daily=temperature_2m_max,temperature_2m_min&minutely_15=temperature_2m" +
+        "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&minutely_15=temperature_2m" +
         "&temperature_unit=${if (celsius) "celsius" else "fahrenheit"}" +
         "&wind_speed_unit=${if (celsius) "kmh" else "mph"}&timezone=auto&past_days=2&forecast_days=1"
     val j = JSONObject(fetch.text(url))
@@ -152,6 +155,9 @@ fun fetchWeather(place: Place, celsius: Boolean, dayEnd: LocalTime, fetch: Fetch
         if (inside.size >= 48) { hi24 = inside.max(); lo24 = inside.min() }
     }
     fun optD(o: JSONObject, k: String) = if (o.isNull(k)) null else o.optDouble(k)
+    fun sunTime(k: String) = daily.optJSONArray(k)?.let { a ->
+        if (i < a.length() && !a.isNull(i)) runCatching { LocalDateTime.parse(a.getString(i)) }.getOrNull() else null
+    }
     return Weather(
         place = place.name,
         now = cur.getDouble("temperature_2m"),
@@ -161,5 +167,20 @@ fun fetchWeather(place: Place, celsius: Boolean, dayEnd: LocalTime, fetch: Fetch
             cur.optInt("is_day", 1) == 1, optD(cur, "wind_speed_10m"), optD(cur, "wind_gusts_10m"), celsius),
         high24 = hi24, low24 = lo24, windowEnd = end,
         utcOffsetSeconds = j.optInt("utc_offset_seconds", 0),
+        sunrise = sunTime("sunrise"), sunset = sunTime("sunset"),
     )
+}
+
+/** "↑7:12a ↓4:22p" in local time, or "↑1212z ↓2122z" in UTC; null when unknown. */
+fun Weather.sunText(utc: Boolean): String? {
+    val rise = sunrise ?: return null
+    val set = sunset ?: return null
+    fun fmt(t: LocalDateTime): String = if (utc) {
+        val u = t.minusSeconds(utcOffsetSeconds.toLong())
+        String.format(java.util.Locale.US, "%02d%02dz", u.hour, u.minute)
+    } else {
+        val h = t.hour % 12
+        String.format(java.util.Locale.US, "%d:%02d%s", if (h == 0) 12 else h, t.minute, if (t.hour < 12) "a" else "p")
+    }
+    return "↑${fmt(rise)} ↓${fmt(set)}"
 }

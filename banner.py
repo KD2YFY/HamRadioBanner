@@ -55,6 +55,7 @@ DEFAULTS = {
     "show_weather": "yes",    # no = hide the weather completely (and don't download it)
     "show_hilo": "yes",       # yes = today's forecast high/low
     "show_24h": "no",         # yes = observed high/low for the 24 hours ending at day_end
+    "show_sun": "local",      # sunrise/sunset at the weather location: local, utc or off
     "day_end": "06:30",       # end of the 24-hour high/low period (local time, HH:MM)
     "wx24_source": "station", # station = NWS (US); model = Open-Meteo; aprs = CWOP via aprs.fi;
                               # synoptic = Synoptic Data; wu / ambient / ecowitt = your own station
@@ -636,7 +637,7 @@ def fetch_weather(location, units, day_end="06:30", source="station", station=""
             "latitude": lat, "longitude": lon,
             "current": "temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,is_day",
             "wind_speed_unit": "mph" if units == "F" else "kmh",
-            "daily": "temperature_2m_max,temperature_2m_min",
+            "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset",
             "minutely_15": "temperature_2m",
             "hourly": "temperature_2m",
             "temperature_unit": "celsius" if units == "C" else "fahrenheit",
@@ -652,6 +653,8 @@ def fetch_weather(location, units, day_end="06:30", source="station", station=""
         "name": name, "now": res["current"]["temperature_2m"],
         "hi": res["daily"]["temperature_2m_max"][i], "lo": res["daily"]["temperature_2m_min"][i],
         "utc_offset": res.get("utc_offset_seconds", 0), "hi24": None, "lo24": None,
+        "sunrise": (res["daily"].get("sunrise") or [None] * len(days))[i],
+        "sunset": (res["daily"].get("sunset") or [None] * len(days))[i],
         "conditions": conditions_text(res["current"].get("weather_code"), res["current"].get("is_day"),
                                       res["current"].get("wind_speed_10m"), res["current"].get("wind_gusts_10m"),
                                       units),
@@ -1887,6 +1890,13 @@ class SettingsDialog(QDialog):
         row24.addStretch(1)
         weather.addRow("24-hour:", row24)
 
+        self.show_sun = QComboBox()
+        self.show_sun.addItems(["Local time", "UTC", "Off"])
+        self.show_sun.setCurrentIndex({"utc": 1, "off": 2}.get((config.get("show_sun") or "local").lower(), 0))
+        self.show_sun.setToolTip("Today's sunrise (↑) and sunset (↓) at your weather location,\n"
+                                 "handy for grey-line DX. UTC shows times like 1152z.")
+        weather.addRow("Sunrise/sunset:", self.show_sun)
+
         self.wx24_source = QComboBox()
         self._sources = [("station", "NWS weather station (US)"), ("model", "Weather model (worldwide)"),
                          ("aprs", "CWOP / APRS weather near you (aprs.fi)"),
@@ -2154,7 +2164,7 @@ class SettingsDialog(QDialog):
 
     def _update_enabled(self):
         on = self.show_weather.isChecked()
-        for w in (self.location, self.units, self.refresh, self.show_hilo, self.show_24h,
+        for w in (self.location, self.units, self.refresh, self.show_hilo, self.show_24h, self.show_sun,
                   self.sizes["font_weather"], self.sizes["font_weather_label"], self.wx24_source,
                   self.show_conditions, self.sizes["font_conditions"]):
             w.setEnabled(on)
@@ -2398,6 +2408,7 @@ class SettingsDialog(QDialog):
         self.config.set("show_weather", "yes" if self.show_weather.isChecked() else "no")
         self.config.set("show_hilo", "yes" if self.show_hilo.isChecked() else "no")
         self.config.set("show_24h", "yes" if self.show_24h.isChecked() else "no")
+        self.config.set("show_sun", ("local", "utc", "off")[self.show_sun.currentIndex()])
         self.config.set("day_end", self.day_end.time().toString("HH:mm"))
         self.config.set("wx24_source", self._source())
         self.config.set("station", self.station.text().strip().upper())
@@ -2585,7 +2596,7 @@ class Controller(QObject):
         if old and any(old.get(k) != self._applied[k] for k in
                        ("font_callsign", "font_clock", "font_weather", "font_ticker", "show_weather",
                         "font_clock_label", "font_weather_label", "font_date", "font_conditions",
-                        "show_conditions", "rss", "font_news", "solar")):
+                        "show_conditions", "show_sun", "rss", "font_news", "solar")):
             QTimer.singleShot(0, lambda: [b.refit() for b in self.banners.values()])
         self.news_timer.start(max(10, _int(self.config.get("rss_refresh"), 30)) * 60000)
         if _yes(self._applied["rss"]) and (not old or any(old.get(k) != self._applied[k]
@@ -2790,7 +2801,27 @@ class Controller(QObject):
                 html += (f"<span style='color:#888; font-size:{lbl};'>&nbsp;{escape(tag)}</span> "
                          f"<span style='color:#ff5f5f;'>H:{round(w['hi24'])}{unit}</span> "
                          f"<span style='color:#5fafff;'>L:{round(w['lo24'])}{unit}</span>")
+        html += self.sun_html(w, lbl)
         return html
+
+    def sun_html(self, w, lbl):
+        """Today's sunrise and sunset at the weather location, in local time or UTC."""
+        mode = (self.config.get("show_sun") or "local").lower()
+        if mode == "off" or not (w.get("sunrise") and w.get("sunset")):
+            return ""
+        parts = []
+        for arrow, key in (("↑", "sunrise"), ("↓", "sunset")):
+            try:
+                t = datetime.fromisoformat(w[key])
+            except (TypeError, ValueError):
+                return ""
+            if mode == "utc":
+                t -= timedelta(seconds=w.get("utc_offset", 0))
+                parts.append(f"{arrow}{t:%H%M}z")
+            else:
+                parts.append(f"{arrow}{(t.hour % 12) or 12}:{t.minute:02d}{'a' if t.hour < 12 else 'p'}")
+        return (f" <span style='color:#888; font-size:{lbl};'>&nbsp;☀</span>"
+                f"<span style='color:#ffd75f;'>{' '.join(parts)}</span>")
 
     def get_solar(self):
         if self._solar_fetching or not _yes(self.config.get("solar")):

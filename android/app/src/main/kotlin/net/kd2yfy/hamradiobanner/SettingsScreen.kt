@@ -149,6 +149,13 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Toggle("24-hour high/low", p.show24h) { p = p.copy(show24h = it) }
         if (p.show24h) OutlinedTextField(p.dayEnd, { p = p.copy(dayEnd = it) }, singleLine = true,
             label = { Text("…ending at (24-hour time, e.g. 06:30)") })
+        Text("Sunrise / sunset (for grey-line DX)", color = Color.White)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf("local" to "Local time", "utc" to "UTC", "off" to "Off").forEach { (key, label) ->
+                RadioButton(p.showSun == key, { p = p.copy(showSun = key) }); Text(label, color = Color.White)
+                Spacer(Modifier.padding(6.dp))
+            }
+        }
 
         Section("Station data")
         Text("Where the 24-hour high/low (and optionally the current temperature) comes from.", color = Muted, fontSize = 13.sp)

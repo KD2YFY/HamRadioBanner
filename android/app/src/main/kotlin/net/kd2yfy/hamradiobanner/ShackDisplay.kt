@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import net.kd2yfy.hamradiobanner.core.Rating
 import net.kd2yfy.hamradiobanner.core.Weather
+import net.kd2yfy.hamradiobanner.core.sunText
 import net.kd2yfy.hamradiobanner.core.solarSegments
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -268,6 +269,10 @@ private fun weatherLine(w: Weather, p: Prefs, small: TextUnit) = buildAnnotatedS
         withStyle(SpanStyle(color = Dim, fontSize = small)) { append("  $tag ") }
         withStyle(SpanStyle(color = HiRed)) { append("H:${hi24.roundToInt()}°") }
         withStyle(SpanStyle(color = LoBlue)) { append(" L:${lo24.roundToInt()}°") }
+    }
+    if (p.showSun != "off") w.sunText(p.showSun == "utc")?.let { sun ->
+        withStyle(SpanStyle(color = Dim, fontSize = small)) { append("  ☀") }
+        withStyle(SpanStyle(color = Color(0xFFFFD75F))) { append(sun) }
     }
 }
 
