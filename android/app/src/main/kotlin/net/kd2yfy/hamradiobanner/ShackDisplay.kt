@@ -270,7 +270,7 @@ private fun weatherLine(w: Weather, p: Prefs, small: TextUnit) = buildAnnotatedS
         withStyle(SpanStyle(color = HiRed)) { append("H:${hi24.roundToInt()}°") }
         withStyle(SpanStyle(color = LoBlue)) { append(" L:${lo24.roundToInt()}°") }
     }
-    if (p.showSun != "off") w.sunText(p.showSun == "utc")?.let { sun ->
+    if (p.showSun != "off") w.sunText(p.showSun == "utc", p.showSun == "local24")?.let { sun ->
         withStyle(SpanStyle(color = Dim, fontSize = small)) { append("  ☀") }
         withStyle(SpanStyle(color = Color(0xFFFFD75F))) { append(sun) }
     }

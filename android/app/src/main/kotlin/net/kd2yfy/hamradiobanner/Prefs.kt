@@ -27,7 +27,7 @@ data class Prefs(
     val showConditions: Boolean = true,
     val showHiLo: Boolean = true,
     val show24h: Boolean = false,
-    val showSun: String = "local",           // sunrise/sunset: local, utc or off
+    val showSun: String = "local",           // sunrise/sunset: local (AM/PM), local24, utc or off
     val dayEnd: String = "06:30",
     val stationSource: String = "station",   // see StationSource: station (NWS), model, aprs, synoptic, wu, ambient, ecowitt
     val station: String = "",

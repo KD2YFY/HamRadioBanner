@@ -55,7 +55,7 @@ DEFAULTS = {
     "show_weather": "yes",    # no = hide the weather completely (and don't download it)
     "show_hilo": "yes",       # yes = today's forecast high/low
     "show_24h": "no",         # yes = observed high/low for the 24 hours ending at day_end
-    "show_sun": "local",      # sunrise/sunset at the weather location: local, utc or off
+    "show_sun": "local",      # sunrise/sunset at the weather location: local (AM/PM), local24, utc or off
     "day_end": "06:30",       # end of the 24-hour high/low period (local time, HH:MM)
     "wx24_source": "station", # station = NWS (US); model = Open-Meteo; aprs = CWOP via aprs.fi;
                               # synoptic = Synoptic Data; wu / ambient / ecowitt = your own station
@@ -1891,8 +1891,10 @@ class SettingsDialog(QDialog):
         weather.addRow("24-hour:", row24)
 
         self.show_sun = QComboBox()
-        self.show_sun.addItems(["Local time", "UTC", "Off"])
-        self.show_sun.setCurrentIndex({"utc": 1, "off": 2}.get((config.get("show_sun") or "local").lower(), 0))
+        self._sun_modes = ("local", "local24", "utc", "off")
+        self.show_sun.addItems(["Local time (AM/PM)", "Local time (24-hour)", "UTC", "Off"])
+        mode = (config.get("show_sun") or "local").lower()
+        self.show_sun.setCurrentIndex(self._sun_modes.index(mode) if mode in self._sun_modes else 0)
         self.show_sun.setToolTip("Today's sunrise (↑) and sunset (↓) at your weather location,\n"
                                  "handy for grey-line DX. UTC shows times like 1152z.")
         weather.addRow("Sunrise/sunset:", self.show_sun)
@@ -2408,7 +2410,7 @@ class SettingsDialog(QDialog):
         self.config.set("show_weather", "yes" if self.show_weather.isChecked() else "no")
         self.config.set("show_hilo", "yes" if self.show_hilo.isChecked() else "no")
         self.config.set("show_24h", "yes" if self.show_24h.isChecked() else "no")
-        self.config.set("show_sun", ("local", "utc", "off")[self.show_sun.currentIndex()])
+        self.config.set("show_sun", self._sun_modes[self.show_sun.currentIndex()])
         self.config.set("day_end", self.day_end.time().toString("HH:mm"))
         self.config.set("wx24_source", self._source())
         self.config.set("station", self.station.text().strip().upper())
@@ -2818,6 +2820,8 @@ class Controller(QObject):
             if mode == "utc":
                 t -= timedelta(seconds=w.get("utc_offset", 0))
                 parts.append(f"{arrow}{t:%H%M}z")
+            elif mode == "local24":
+                parts.append(f"{arrow}{t:%H:%M}")
             else:
                 parts.append(f"{arrow}{(t.hour % 12) or 12}:{t.minute:02d}{'a' if t.hour < 12 else 'p'}")
         return (f" <span style='color:#888; font-size:{lbl};'>&nbsp;☀</span>"

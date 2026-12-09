@@ -171,13 +171,15 @@ fun fetchWeather(place: Place, celsius: Boolean, dayEnd: LocalTime, fetch: Fetch
     )
 }
 
-/** "↑7:12a ↓4:22p" in local time, or "↑1212z ↓2122z" in UTC; null when unknown. */
-fun Weather.sunText(utc: Boolean): String? {
+/** "↑7:12a ↓4:22p" in local time, "↑07:12 ↓16:22" with h24, or "↑1212z ↓2122z" in UTC; null when unknown. */
+fun Weather.sunText(utc: Boolean, h24: Boolean = false): String? {
     val rise = sunrise ?: return null
     val set = sunset ?: return null
     fun fmt(t: LocalDateTime): String = if (utc) {
         val u = t.minusSeconds(utcOffsetSeconds.toLong())
         String.format(java.util.Locale.US, "%02d%02dz", u.hour, u.minute)
+    } else if (h24) {
+        String.format(java.util.Locale.US, "%02d:%02d", t.hour, t.minute)
     } else {
         val h = t.hour % 12
         String.format(java.util.Locale.US, "%d:%02d%s", if (h == 0) 12 else h, t.minute, if (t.hour < 12) "a" else "p")

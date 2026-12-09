@@ -76,6 +76,7 @@ class WeatherTest {
         assertEquals(48.4, w.high); assertEquals(31.2, w.low)
         assertEquals("↑6:52a ↓4:28p", w.sunText(false))
         assertEquals("↑1152z ↓2128z", w.sunText(true))
+        assertEquals("↑06:52 ↓16:28", w.sunText(false, h24 = true))
         assertEquals(null, w.copy(sunrise = null).sunText(false))
         assertEquals(52.4, w.high24); assertEquals(28.6, w.low24)
         assertEquals("Snow", w.conditions)
