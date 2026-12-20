@@ -252,6 +252,16 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
 
         Section("Updates")
         Text("Version $installedVersion", color = Color.White)
+        if (!BuildConfig.SELF_UPDATE) {
+            Text("Google Play keeps Ham Radio Banner up to date.", color = Muted, fontSize = 12.sp)
+            OutlinedButton(onClick = {
+                showReleases = true; releases = null; releasesError = false
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { loadReleases() } }
+                        .onSuccess { releases = it }.onFailure { releasesError = true }
+                }
+            }) { Text("Get it on your computer") }
+        } else {
         Toggle("Install updates automatically", p.autoUpdate) { p = p.copy(autoUpdate = it) }
         Text("On Android 12 and newer, updates install by themselves after the first one; older Android asks " +
             "you to tap Update. The app closes for a moment while it updates.", color = Muted, fontSize = 12.sp)
@@ -273,6 +283,7 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
                         .onSuccess { releases = it }.onFailure { releasesError = true }
                 }
             }) { Text("Get it on your computer") }
+        }
         }
 
         HorizontalDivider(color = Color(0xFF3A3A4A))

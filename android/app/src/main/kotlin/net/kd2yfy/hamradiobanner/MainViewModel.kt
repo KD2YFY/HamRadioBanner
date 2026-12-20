@@ -71,7 +71,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         startAprsSampler()
         // Check GitHub for a newer release shortly after start, then once a day.
-        loop({ p -> p.betaUpdates to p.autoUpdate }, 24 * 60) { (test, auto) ->
+        // (Not in the Google Play build: Play keeps that one up to date.)
+        if (BuildConfig.SELF_UPDATE) loop({ p -> p.betaUpdates to p.autoUpdate }, 24 * 60) { (test, auto) ->
             runCatching {
                 val found = newerRelease(fetchReleases(), installedVersion, test)
                 update.value = found

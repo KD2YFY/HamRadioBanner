@@ -3349,9 +3349,10 @@ class Banner(QWidget):
         self.ctl.menu.exec(event.globalPos())
 
 
-def draw_icon(size):
+def draw_icon(size, full_bleed=False):
     """The app icon - an antenna tower sending radio waves - drawn in code so the same
-    picture is used for the program file, desktop shortcut, tray and windows."""
+    picture is used for the program file, desktop shortcut, tray and windows.
+    full_bleed fills the whole square (app stores round the corners themselves)."""
     from PyQt6.QtCore import QPointF, QRectF
     from PyQt6.QtGui import QImage, QLinearGradient, QPainterPath, QPen
     img = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
@@ -3367,9 +3368,12 @@ def draw_icon(size):
     grad = QLinearGradient(0, 0, 0, s)
     grad.setColorAt(0, QColor("#22304a"))
     grad.setColorAt(1, QColor("#0a0d16"))
-    p.setBrush(grad)
-    p.setPen(QPen(QColor("#3a4a66"), max(1.0, s * 0.012)))
-    p.drawRoundedRect(tile, s * 0.2, s * 0.2)
+    if full_bleed:
+        p.fillRect(QRectF(0, 0, s, s), grad)
+    else:
+        p.setBrush(grad)
+        p.setPen(QPen(QColor("#3a4a66"), max(1.0, s * 0.012)))
+        p.drawRoundedRect(tile, s * 0.2, s * 0.2)
 
     def pen(color, width):
         pn = QPen(QColor(color), max(1.2, s * width))

@@ -25,7 +25,7 @@ A free, always-on-top desktop banner for your shack. It shows your **callsign**,
 ![Settings window](assets/settings.png)
 </details>
 
-Free and open source under the [MIT License](LICENSE). Bug reports and ideas are welcome in [Issues](../../issues).
+Free and open source under the [MIT License](LICENSE). No ads, accounts or tracking: see the [privacy policy](PRIVACY.md). Bug reports and ideas are welcome in [Issues](../../issues).
 
 ---
 

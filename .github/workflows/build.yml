@@ -199,12 +199,26 @@ jobs:
           fi
           VERSION="${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}"
           VERSION="${VERSION#v}"
-          ./gradlew --no-daemon --console=plain -PappVersion="${VERSION:-0.0.0-dev}" :core:test :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk ../HamRadioBanner-Android.apk
+          # github = the APK on the Releases page (updates itself); play = the bundle for Google Play.
+          ./gradlew --no-daemon --console=plain -PappVersion="${VERSION:-0.0.0-dev}" \
+            :core:test :app:assembleGithubRelease :app:bundlePlayRelease
+          cp app/build/outputs/apk/github/release/app-github-release.apk ../HamRadioBanner-Android.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab ../HamRadioBanner-Play.aab
+          # Google Play doesn't allow apps to install their own updates: make sure the Play build can't.
+          PLAY_MANIFEST=$(find app/build/intermediates -path '*playRelease*' -name AndroidManifest.xml | grep -i merged | head -1)
+          echo "Play manifest: $PLAY_MANIFEST"
+          if [ -z "$PLAY_MANIFEST" ] || grep -q REQUEST_INSTALL_PACKAGES "$PLAY_MANIFEST"; then
+            echo "::error::The Google Play build must not ask to install packages."; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: HamRadioBanner-Android
           path: HamRadioBanner-Android.apk
+      # Upload this one to the Google Play Console (Test and release > Create new release).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HamRadioBanner-Play-bundle
+          path: HamRadioBanner-Play.aab
 
   release:
     needs: [build, build-linux, linux-packages, android]

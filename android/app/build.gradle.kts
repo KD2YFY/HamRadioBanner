@@ -11,14 +11,29 @@ val appVersionCode = (versionNumbers?.let { (a, b, c) -> a.toInt() * 10000 + b.t
 
 android {
     namespace = "net.kd2yfy.hamradiobanner"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "net.kd2yfy.hamradiobanner"
         minSdk = 24          // Android 7: lets old tablets become shack displays
-        targetSdk = 35
+        targetSdk = 36       // Google Play requires a recent target
         versionCode = appVersionCode
         versionName = appVersion
+    }
+
+    // Two builds of the same app:
+    //  github - the APK on GitHub releases; installs its own updates from there.
+    //  play   - the bundle for Google Play; no self-installer (Play policy), Play does the updating.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
     }
 
     signingConfigs {
@@ -49,7 +64,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {
