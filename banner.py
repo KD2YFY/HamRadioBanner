@@ -67,7 +67,7 @@ DEFAULTS = {
     "auto_update": "no",      # yes = install new versions without asking
     "beta_updates": "no",     # yes = also tell me about test versions (pre-releases)
     "solar": "no",            # yes = scrolling solar/propagation ticker under the clock
-    "ticker_speed": "normal", # slow, normal or fast
+    "ticker_speed": "normal", # slow, normal, fast or still (no scrolling; use the mouse wheel to read)
     # Which parts of the solar/propagation ticker to show (comma lists; blank = none)
     "prop_solar": "yes",      # SFI, SSN, A/K, X-ray, wind, Bz, geomag, noise
     "prop_hf": "80m-40m,30m-20m,17m-15m,12m-10m",   # HamQSL's HF band groups
@@ -78,7 +78,7 @@ DEFAULTS = {
                  "DX-World | https://www.dx-world.net",  # one per line: "Name | address" or just an address
     "rss_items": "5",         # headlines per feed
     "rss_refresh": "30",      # minutes
-    "rss_speed": "normal",    # slow, normal or fast
+    "rss_speed": "normal",    # slow, normal, fast or still
     "font_news": "11",        #   news ticker text size
     "dock": "no",             # yes = full-width bar docked at the top; other windows stay below it
     "on_top": "yes",          # yes = stay above other windows; no = normal window with taskbar button
@@ -973,7 +973,7 @@ def compose_solar(p, config):
 
 class Ticker(QWidget):
     """A line of coloured text that scrolls right-to-left and repeats."""
-    SPEEDS = {"slow": 30, "normal": 55, "fast": 90}  # pixels per second
+    SPEEDS = {"slow": 30, "normal": 55, "fast": 90, "still": 0}  # pixels per second; still = no scrolling
 
     def __init__(self, parent=None, clickable=False):
         super().__init__(parent)
@@ -1004,13 +1004,29 @@ class Ticker(QWidget):
         self.doc.setHtml(f"<span style='white-space:nowrap;'>{html}</span>")
         self.doc.setTextWidth(-1)
         self.setFixedHeight(int(self.doc.size().height()) + 6)
+        # Screen readers can't see painted text, so give them the whole line.
+        self.setAccessibleName("News ticker" if self.clickable else "Solar and band conditions ticker")
+        self.setAccessibleDescription(" ".join(self.doc.toPlainText().split()))
         self.update()
 
     def set_speed(self, name):
         self.speed = self.SPEEDS.get(name, self.SPEEDS["normal"])
+        if self.speed == 0:
+            self.offset = 0.0
+            self.update()
+        # A still ticker scrolls with the mouse wheel instead (so it must receive mouse events).
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not self.clickable and self.speed != 0)
+
+    def wheelEvent(self, event):
+        if self.speed != 0:
+            return event.ignore()
+        step = event.angleDelta().y() or event.angleDelta().x()
+        self.offset = max(0.0, min(self.offset - step, max(0.0, self.doc.idealWidth() - self.width() + 40)))
+        self.update()
+        event.accept()
 
     def _step(self):
-        if self._hover:
+        if self._hover or self.speed == 0:
             return  # hold still while the mouse is over the row, so headlines are easy to click
         if self.isVisible() and self.doc.idealWidth() > 0:
             self.offset = (self.offset + self.speed * 0.033) % (self.doc.idealWidth() + 120)
@@ -1080,6 +1096,8 @@ class Ticker(QWidget):
         width = self.doc.idealWidth() + 120  # gap before the text repeats
         x = -self.offset
         y = (self.height() - self.doc.size().height()) / 2
+        if self.speed == 0:
+            width = float("inf")  # a still ticker shows the line once
         while x < self.width():
             p.save()
             p.translate(x, y)
@@ -1997,7 +2015,8 @@ class SettingsDialog(QDialog):
         prop.addRow("Propagation:", self.solar)
 
         self.ticker_speed = QComboBox()
-        self.ticker_speed.addItems(["Slow", "Normal", "Fast"])
+        self.ticker_speed.addItems(["Slow", "Normal", "Fast", "Still"])
+        self.ticker_speed.setToolTip("Still stops the scrolling; roll the mouse wheel over the ticker to read along.")
         self.ticker_speed.setCurrentText(config.get("ticker_speed").capitalize()
                                          if config.get("ticker_speed").lower() in Ticker.SPEEDS else "Normal")
         self.solar.toggled.connect(self.ticker_speed.setEnabled)
@@ -2060,7 +2079,8 @@ class SettingsDialog(QDialog):
         self.rss_refresh.setValue(max(10, min(240, _int(config.get("rss_refresh"), 30))))
         news.addRow("Refresh every:", self.rss_refresh)
         self.rss_speed = QComboBox()
-        self.rss_speed.addItems(["Slow", "Normal", "Fast"])
+        self.rss_speed.addItems(["Slow", "Normal", "Fast", "Still"])
+        self.rss_speed.setToolTip("Still stops the scrolling. Every headline is also in the right-click menu under Headlines.")
         self.rss_speed.setCurrentText(config.get("rss_speed").capitalize()
                                       if config.get("rss_speed").lower() in Ticker.SPEEDS else "Normal")
         news.addRow("Ticker speed:", self.rss_speed)
@@ -2116,6 +2136,7 @@ class SettingsDialog(QDialog):
         self.qr.setFixedSize(160, 160)
         self.qr.setStyleSheet("background: #ffffff; border: 1px solid #c8c8c8; border-radius: 8px;")
         self.qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr.setAccessibleName("QR code linking to the Android app download")
         qr_col.addWidget(self.qr, 0, Qt.AlignmentFlag.AlignHCenter)
         qr_caption = QLabel("Scan for Android")
         qr_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2490,6 +2511,9 @@ class Controller(QObject):
         self.menu = QMenu()
         self.menu.addAction("Settings…", lambda: self.open_settings())
         self.menu.addAction("Refresh Weather", lambda: self.get_weather(force=True))
+        # Every headline, readable and openable from the keyboard or a screen reader.
+        self.headlines_menu = self.menu.addMenu("Headlines")
+        self.headlines_menu.aboutToShow.connect(self._fill_headlines_menu)
         self.menu.addAction("Check for Updates…", lambda: self.check_update(manual=True))
         self.menu_banner = None  # the banner that was right-clicked
         self.match_size_action = self.menu.addAction("Make all banners this size", self.match_size)
@@ -2870,6 +2894,22 @@ class Controller(QObject):
             self._news_ready.emit(html)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _fill_headlines_menu(self):
+        import re
+        from html import unescape
+        self.headlines_menu.clear()
+        found = re.findall(r"<span style='color:#E6A23C;'>(.*?) ▸</span> (?:<a href='([^']*)'[^>]*>(.*?)</a>|"
+                           r"<span[^>]*>(.*?)</span>)", self.news_html)
+        for source, link, linked, plain in found[:40]:
+            title = unescape(linked or plain)
+            act = self.headlines_menu.addAction(f"{unescape(source)}: {title}")
+            if link:
+                act.triggered.connect(lambda _=False, u=unescape(link): QDesktopServices.openUrl(QUrl(u)))
+            else:
+                act.setEnabled(False)
+        if not found:
+            self.headlines_menu.addAction("No headlines yet").setEnabled(False)
 
     def _on_news(self, html):
         self._news_fetching = False

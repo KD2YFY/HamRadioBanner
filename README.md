@@ -192,6 +192,15 @@ All settings can be changed from **Right-click → Settings…**, organized in t
 
 Settings are saved to `config.ini` next to the program. You can also edit that file in a text editor; changes (such as a different operator's callsign) show up within a second, no restart needed. If you installed with pipx or use the Mac app, `config.ini` is kept in your user settings folder instead. See `config.example.ini` for the format.
 
+## Accessibility
+
+- **Stop the scrolling:** set **Ticker speed** to **Still** (desktop: Settings → Propagation and News), or turn off **Scroll the tickers** (Android: Settings → Display). A still ticker can be read with the mouse wheel (desktop) or by swiping it (Android). On Android the tickers also stand still when the system **Remove animations** setting is on.
+- **Screen readers:** the tickers' full text is available to screen readers (NVDA, VoiceOver, Orca, TalkBack). On the desktop, every news headline is also listed under **right-click → Headlines** (or the tray icon menu), where you can open it with the keyboard.
+- **Text size:** every part of the banner has its own font size (desktop: Settings → Text sizes; Android: Settings → Display → Text size), and the Android app follows the system font size.
+- **Colour:** band conditions are always written out (Good / Fair / Poor), not shown by colour alone.
+
+Found something that's hard to use with your setup? Please [open an issue](../../issues).
+
 ## Updating
 
 The banner checks for a new version once a day. To check right away, use **Right-click → Check for Updates…** or **Check for updates now** in Settings. When one is out, **⬆ Update available** appears on the banner.
