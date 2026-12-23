@@ -10,6 +10,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -98,6 +102,10 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
         }
     }
     var showHeadlines by remember { mutableStateOf(false) }
+    // Tickers stand still if you turn scrolling off, or if Android's "Remove animations" is on.
+    val ctx = LocalContext.current
+    val scroll = p.scrollTickers && android.provider.Settings.Global.getFloat(ctx.contentResolver,
+        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     val update by vm.update.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
     val band = Panel.copy(alpha = p.tickerOpacity)
@@ -154,7 +162,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
             if (p.showSolar) {
                 val r = solar.data
                 val text = if (r == null) AnnotatedString(solar.message) else solarLine(r, p)
-                Ticker(text, s(0.9f), Modifier.tickerBox(band))
+                Ticker(text, s(0.9f), Modifier.tickerBox(band), scroll)
             }
             if (p.showNews) {
                 val n = news.data
@@ -168,7 +176,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                     n.errors.forEach { withStyle(SpanStyle(color = Dim)) { append("$it   •   ") } }
                 }
                 // Tap the news row to see the headlines as a list and open one to read it.
-                Ticker(text, s(0.9f), Modifier.tickerBox(band).clickable { showHeadlines = true })
+                Ticker(text, s(0.9f), Modifier.tickerBox(band).clickable(onClickLabel = "show the headlines") { showHeadlines = true }, scroll)
             }
         }
     }
@@ -182,7 +190,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(news.data?.headlines.orEmpty()) { h ->
-                        Column(Modifier.fillMaxWidth().clickable(enabled = h.link.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth().clickable(enabled = h.link.isNotEmpty(), onClickLabel = "read the story", role = Role.Button) {
                             runCatching { uri.openUri(h.link) }
                         }) {
                             Text(h.source, color = Amber, fontSize = 12.sp)
@@ -235,10 +243,12 @@ private fun Clock(label: String, time: String, color: Color, labelSize: TextUnit
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Ticker(text: AnnotatedString, size: TextUnit, modifier: Modifier) {
+private fun Ticker(text: AnnotatedString, size: TextUnit, modifier: Modifier, scroll: Boolean) {
+    // When scrolling is off the line stands still and you can swipe it sideways to read it.
     Text(text, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
         maxLines = 1, softWrap = false,
-        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 55.dp))
+        modifier = if (scroll) modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 55.dp)
+                   else modifier.horizontalScroll(rememberScrollState()))
 }
 
 private fun weatherLine(w: Weather, p: Prefs, small: TextUnit) = buildAnnotatedString {

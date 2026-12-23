@@ -53,6 +53,14 @@ import androidx.compose.ui.platform.LocalUriHandler
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
@@ -139,10 +147,10 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Toggle("Show weather", p.showWeather) { p = p.copy(showWeather = it) }
         OutlinedTextField(p.location, { p = p.copy(location = it) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             label = { Text("Location (town and state, ZIP code, or blank for automatic)") })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(!p.celsius, { p = p.copy(celsius = false) }); Text("°F", color = Color.White)
+        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            Choice("°F", !p.celsius) { p = p.copy(celsius = false) }
             Spacer(Modifier.padding(8.dp))
-            RadioButton(p.celsius, { p = p.copy(celsius = true) }); Text("°C", color = Color.White)
+            Choice("°C", p.celsius) { p = p.copy(celsius = true) }
         }
         Toggle("Current conditions (sunny, rain, snow, windy…)", p.showConditions) { p = p.copy(showConditions = it) }
         Toggle("Today's forecast high/low", p.showHiLo) { p = p.copy(showHiLo = it) }
@@ -150,20 +158,17 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         if (p.show24h) OutlinedTextField(p.dayEnd, { p = p.copy(dayEnd = it) }, singleLine = true,
             label = { Text("…ending at (24-hour time, e.g. 06:30)") })
         Text("Sunrise / sunset (for grey-line DX)", color = Color.White)
-        listOf("local" to "Local time (AM/PM)", "local24" to "Local time (24-hour)", "utc" to "UTC", "off" to "Off")
-            .forEach { (key, label) ->
-                Row(Modifier.fillMaxWidth().clickable { p = p.copy(showSun = key) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(p.showSun == key, { p = p.copy(showSun = key) }); Text(label, color = Color.White)
-                }
-            }
+        Column(Modifier.selectableGroup()) {
+            listOf("local" to "Local time (AM/PM)", "local24" to "Local time (24-hour)", "utc" to "UTC", "off" to "Off")
+                .forEach { (key, label) -> Choice(label, p.showSun == key, Modifier.fillMaxWidth()) { p = p.copy(showSun = key) } }
+        }
 
         Section("Station data")
         Text("Where the 24-hour high/low (and optionally the current temperature) comes from.", color = Muted, fontSize = 13.sp)
         val source = StationSource.of(p.stationSource)
-        StationSource.entries.forEach { src ->
-            Row(Modifier.fillMaxWidth().clickable { p = p.copy(stationSource = src.key) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(src == source, { p = p.copy(stationSource = src.key) })
-                Text(src.title, color = Color.White)
+        Column(Modifier.selectableGroup()) {
+            StationSource.entries.forEach { src ->
+                Choice(src.title, src == source, Modifier.fillMaxWidth()) { p = p.copy(stationSource = src.key) }
             }
         }
         val hint = when (source) {
@@ -227,14 +232,21 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Text("Text size: ${(p.textScale * 100).roundToInt()}%", color = Color.White)
         Slider(p.textScale, { p = p.copy(textScale = (it * 20).roundToInt() / 20f) }, valueRange = 0.6f..1.6f)
         Toggle("Keep the screen on (shack display)", p.keepScreenOn) { p = p.copy(keepScreenOn = it) }
+        Toggle("Scroll the tickers", p.scrollTickers) { p = p.copy(scrollTickers = it) }
+        Text("Turn off to keep the tickers still (swipe them sideways to read). They also stay still when " +
+            "Android's Remove animations setting is on.", color = Muted, fontSize = 12.sp)
 
         Text("Background", color = Color.White)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(0xFF0A0A0F, 0xFF000000, 0xFF0B1A33, 0xFF0F2A1D, 0xFF2A1030, 0xFF2B2B2B).forEach { c ->
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(0xFF0A0A0F to "Near black", 0xFF000000 to "Black", 0xFF0B1A33 to "Navy",
+                   0xFF0F2A1D to "Dark green", 0xFF2A1030 to "Plum", 0xFF2B2B2B to "Charcoal").forEach { (c, name) ->
                 val chosen = p.bgImage == 0L && p.bgColor == c
-                Box(Modifier.size(38.dp).background(Color(c), RoundedCornerShape(8.dp))
-                    .border(2.dp, if (chosen) Amber else Color(0xFF4A4A5A), RoundedCornerShape(8.dp))
-                    .clickable { p = p.copy(bgColor = c, bgImage = 0) })
+                Box(Modifier.size(48.dp)
+                    .selectable(chosen, role = Role.RadioButton) { p = p.copy(bgColor = c, bgImage = 0) }
+                    .semantics { contentDescription = "$name background" }
+                    .padding(5.dp)
+                    .background(Color(c), RoundedCornerShape(8.dp))
+                    .border(if (chosen) 3.dp else 2.dp, if (chosen) Amber else Color(0xFF6A6A7A), RoundedCornerShape(8.dp)))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -297,21 +309,35 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
 
 @Composable
 private fun Section(title: String) {
-    Text(title, color = Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+    Text(title, color = Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 10.dp).semantics { heading() })
+}
+
+/** A radio button with its label; the whole thing is one tappable, announced choice. */
+@Composable
+private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).minimumInteractiveComponentSize(),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected, null)
+        Text(label, color = Color.White, modifier = Modifier.padding(end = 6.dp))
+    }
 }
 
 @Composable
 private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // The whole row is one switch for TalkBack and touch, read as "label, switch, on/off".
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White, modifier = Modifier.weight(1f))
-        Switch(on, onChange)
+        Switch(on, null)
     }
 }
 
 @Composable
 private fun Check(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(on, onChange)
+    Row(Modifier.toggleable(on, role = Role.Checkbox, onValueChange = onChange).minimumInteractiveComponentSize(),
+        verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(on, null)
         Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
     }
 }

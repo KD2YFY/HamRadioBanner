@@ -44,6 +44,7 @@ data class Prefs(
     val perFeed: Int = 5,
     val textScale: Float = 1f,
     val keepScreenOn: Boolean = true,
+    val scrollTickers: Boolean = true,      // off = tickers stand still (swipe them to read), for accessibility
     val bgColor: Long = 0xFF0A0A0F,          // solid background colour (ARGB)
     val bgImage: Long = 0,                   // 0 = no picture; otherwise when the picture was chosen
     val bgDim: Float = 0.45f,                // how much to darken a picture so text stays readable
@@ -82,6 +83,7 @@ private object K {
     val perFeed = intPreferencesKey("rss_items")
     val textScale = floatPreferencesKey("text_scale")
     val keepScreenOn = booleanPreferencesKey("keep_screen_on")
+    val scrollTickers = booleanPreferencesKey("scroll_tickers")
     val bgColor = androidx.datastore.preferences.core.longPreferencesKey("bg_color")
     val bgImage = androidx.datastore.preferences.core.longPreferencesKey("bg_image")
     val bgDim = floatPreferencesKey("bg_dim")
@@ -118,6 +120,7 @@ fun Preferences.toPrefs(): Prefs {
         perFeed = this[K.perFeed] ?: d.perFeed,
         textScale = this[K.textScale] ?: d.textScale,
         keepScreenOn = this[K.keepScreenOn] ?: d.keepScreenOn,
+        scrollTickers = this[K.scrollTickers] ?: d.scrollTickers,
         bgColor = this[K.bgColor] ?: d.bgColor,
         bgImage = this[K.bgImage] ?: d.bgImage,
         bgDim = this[K.bgDim] ?: d.bgDim,
@@ -154,6 +157,7 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.perFeed] = p.perFeed
         it[K.textScale] = p.textScale
         it[K.keepScreenOn] = p.keepScreenOn
+        it[K.scrollTickers] = p.scrollTickers
         it[K.bgColor] = p.bgColor
         it[K.bgImage] = p.bgImage
         it[K.bgDim] = p.bgDim
