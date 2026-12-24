@@ -7,6 +7,7 @@ A free, always-on-top desktop banner for your shack. It shows your **callsign**,
 **Features**
 - **Clocks:** UTC and local time with the date, in big, readable digits.
 - **Weather:** current temperature and conditions (sunny, rain, snow, windy…), today's high/low, and a 24-hour high/low ending at a set time (6:30 AM by default) for daily observations.
+- **NWS weather alerts:** watches, warnings and advisories for your location (US) appear in a coloured bar; click or tap it for the full text.
 - **Sunrise and sunset:** today's times at your location, in local time (AM/PM or 24-hour) or UTC, for grey-line DX.
 - **Real station readings:** from your nearest NWS station (US), a CWOP/APRS backyard station, Synoptic Data, or **your own** Weather Underground, Ambient or Ecowitt station.
 - **Solar and propagation ticker:** SFI, A/K index, X-ray, solar wind and Bz, HF band conditions day/night, and a VHF outlook (aurora, 6m F2, sporadic-E), from N0NBH/HamQSL and NOAA.

@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.kd2yfy.hamradiobanner.core.LocationNotFound
+import net.kd2yfy.hamradiobanner.core.Place
+import net.kd2yfy.hamradiobanner.core.WeatherAlert
+import net.kd2yfy.hamradiobanner.core.alertsPage
+import net.kd2yfy.hamradiobanner.core.fetchAlerts
 import net.kd2yfy.hamradiobanner.core.NewsResult
 import net.kd2yfy.hamradiobanner.core.SolarReport
 import net.kd2yfy.hamradiobanner.core.Weather
@@ -46,6 +50,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val weather = MutableStateFlow(Loaded<Weather>())
     val solar = MutableStateFlow(Loaded<SolarReport>())
     val news = MutableStateFlow(Loaded<NewsResult>())
+    /** Active NWS alerts for the weather location, most serious first, and the NWS page for them. */
+    val alerts = MutableStateFlow<List<WeatherAlert>>(emptyList())
+    var alertsUrl = "https://www.weather.gov/"
+        private set
+    private var alertPlace: Pair<String, Place>? = null
     /** A newer version to offer on the display, if there is one. */
     val update = MutableStateFlow<Release?>(null)
     val installedVersion: String = runCatching {
@@ -70,6 +79,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startAprsSampler()
+        // NWS alerts change quickly in bad weather: check every 5 minutes.
+        loop({ p -> if (p.showAlerts) p.location else null }, 5) { loc ->
+            runCatching {
+                val place = alertPlace?.takeIf { it.first == loc }?.second ?: findPlace(loc).also { alertPlace = loc to it }
+                alerts.value = fetchAlerts(place)
+                alertsUrl = alertsPage(place)
+            }  // on a failure keep the last alerts through a brief outage
+        }
         // Check GitHub for a newer release shortly after start, then once a day.
         // (Not in the Google Play build: Play keeps that one up to date.)
         if (BuildConfig.SELF_UPDATE) loop({ p -> p.betaUpdates to p.autoUpdate }, 24 * 60) { (test, auto) ->

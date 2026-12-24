@@ -155,6 +155,7 @@ fun SettingsScreen(initial: Prefs, onSave: (Prefs) -> Unit, onCancel: (() -> Uni
         Toggle("Current conditions (sunny, rain, snow, windy…)", p.showConditions) { p = p.copy(showConditions = it) }
         Toggle("Today's forecast high/low", p.showHiLo) { p = p.copy(showHiLo = it) }
         Toggle("24-hour high/low", p.show24h) { p = p.copy(show24h = it) }
+        Toggle("National Weather Service alerts (US)", p.showAlerts) { p = p.copy(showAlerts = it) }
         if (p.show24h) OutlinedTextField(p.dayEnd, { p = p.copy(dayEnd = it) }, singleLine = true,
             label = { Text("…ending at (24-hour time, e.g. 06:30)") })
         Text("Sunrise / sunset (for grey-line DX)", color = Color.White)

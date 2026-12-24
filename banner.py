@@ -56,6 +56,7 @@ DEFAULTS = {
     "show_hilo": "yes",       # yes = today's forecast high/low
     "show_24h": "no",         # yes = observed high/low for the 24 hours ending at day_end
     "show_sun": "local",      # sunrise/sunset at the weather location: local (AM/PM), local24, utc or off
+    "show_alerts": "yes",     # yes = show National Weather Service alerts for the weather location (US only)
     "day_end": "06:30",       # end of the 24-hour high/low period (local time, HH:MM)
     "wx24_source": "station", # station = NWS (US); model = Open-Meteo; aprs = CWOP via aprs.fi;
                               # synoptic = Synoptic Data; wu / ambient / ecowitt = your own station
@@ -309,6 +310,57 @@ NWS_API = "https://api.weather.gov"
 _NWS_HEADERS = {"User-Agent": f"{APP_NAME}/{__version__} (github.com/KD2YFY/HamRadioBanner)",
                 "Accept": "application/geo+json"}
 _station_cache = {}
+
+# NWS alert severities, most serious first, with the alert bar's colours (background, text).
+ALERT_LEVELS = {"Extreme": (4, "#b91c1c", "#ffffff"), "Severe": (3, "#b91c1c", "#ffffff"),
+                "Moderate": (2, "#c2410c", "#ffffff"), "Minor": (1, "#facc15", "#111111")}
+ALERT_OTHER = (0, "#facc15", "#111111")
+
+
+def alerts_page(lat, lon):
+    """The NWS forecast page for a point; its hazards box links each alert's full text."""
+    return f"https://forecast.weather.gov/MapClick.php?lat={lat:.4f}&lon={lon:.4f}"
+
+
+def parse_alerts(data):
+    """Active alerts from an api.weather.gov /alerts reply, most severe first: a list of dicts with
+    event, severity, headline, area, ends (ISO time or ''), description and instruction."""
+    seen, out = set(), []
+    for f in (data or {}).get("features", []):
+        a = f.get("properties") or {}
+        if a.get("status", "Actual") != "Actual" or a.get("messageType") == "Cancel":
+            continue  # tests, exercises and cancellations aren't real alerts
+        key = a.get("id") or (a.get("event"), a.get("headline"))
+        if key in seen:
+            continue  # one alert can be listed for several zones
+        seen.add(key)
+        out.append({"event": (a.get("event") or "Weather alert").strip(), "severity": a.get("severity") or "Unknown",
+                    "headline": (a.get("headline") or "").strip(), "area": (a.get("areaDesc") or "").strip(),
+                    "ends": a.get("ends") or a.get("expires") or "",
+                    "description": (a.get("description") or "").strip(),
+                    "instruction": (a.get("instruction") or "").strip()})
+    out.sort(key=lambda a: -ALERT_LEVELS.get(a["severity"], ALERT_OTHER)[0])
+    return out
+
+
+def alert_until(alert):
+    """'until Wed 6:00p' in the alert area's own time, or '' when it has no end time."""
+    try:
+        t = datetime.fromisoformat(alert["ends"].replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return ""
+    return f"until {t:%a} {(t.hour % 12) or 12}:{t.minute:02d}{'a' if t.hour < 12 else 'p'}"
+
+
+def fetch_alerts(location):
+    """(alerts, page) for the weather location. Outside the US there are none (NWS answers 400/404)."""
+    lat, lon, _ = lookup_location_cached(location)
+    res = requests.get(f"{NWS_API}/alerts/active", params={"point": f"{lat:.4f},{lon:.4f}"},
+                       headers=_NWS_HEADERS, timeout=10)
+    if res.status_code in (400, 404):
+        return [], alerts_page(lat, lon)
+    res.raise_for_status()
+    return parse_alerts(res.json()), alerts_page(lat, lon)
 
 
 def nearest_nws_station(lat, lon):
@@ -1105,6 +1157,31 @@ class Ticker(QWidget):
             p.restore()
             x += width
         p.end()
+
+
+class AlertBar(QLabel):
+    """A coloured bar with the most serious NWS alert. Click it to read the details."""
+
+    def __init__(self, on_click):
+        super().__init__()
+        self.on_click = on_click
+        self._press = None
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setVisible(False)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.position()
+            event.accept()
+        else:
+            event.ignore()
+
+    def mouseReleaseEvent(self, event):
+        if self._press is not None and (event.position() - self._press).manhattanLength() < 6:
+            self.on_click()
+        self._press = None
+        event.accept()
 
 
 # ------------------------------------------------------------------ news ---
@@ -1917,6 +1994,12 @@ class SettingsDialog(QDialog):
                                  "handy for grey-line DX. UTC shows times like 1152z.")
         weather.addRow("Sunrise/sunset:", self.show_sun)
 
+        self.show_alerts = QCheckBox("Show National Weather Service alerts (US)")
+        self.show_alerts.setChecked(_yes(config.get("show_alerts")))
+        self.show_alerts.setToolTip("Watches, warnings and advisories for your weather location appear in a\n"
+                                    "coloured bar on the banner. Click it for the details.")
+        weather.addRow("Alerts:", self.show_alerts)
+
         self.wx24_source = QComboBox()
         self._sources = [("station", "NWS weather station (US)"), ("model", "Weather model (worldwide)"),
                          ("aprs", "CWOP / APRS weather near you (aprs.fi)"),
@@ -2432,6 +2515,7 @@ class SettingsDialog(QDialog):
         self.config.set("show_hilo", "yes" if self.show_hilo.isChecked() else "no")
         self.config.set("show_24h", "yes" if self.show_24h.isChecked() else "no")
         self.config.set("show_sun", self._sun_modes[self.show_sun.currentIndex()])
+        self.config.set("show_alerts", "yes" if self.show_alerts.isChecked() else "no")
         self.config.set("day_end", self.day_end.time().toString("HH:mm"))
         self.config.set("wx24_source", self._source())
         self.config.set("station", self.station.text().strip().upper())
@@ -2489,6 +2573,7 @@ class Controller(QObject):
     _weather_ready = pyqtSignal(object)
     _solar_ready = pyqtSignal(object)
     _news_ready = pyqtSignal(str)
+    _alerts_ready = pyqtSignal(object)
     _update_found = pyqtSignal(dict)
     _manual_check_done = pyqtSignal(object, object)
     _update_ready = pyqtSignal(object)
@@ -2514,6 +2599,8 @@ class Controller(QObject):
         # Every headline, readable and openable from the keyboard or a screen reader.
         self.headlines_menu = self.menu.addMenu("Headlines")
         self.headlines_menu.aboutToShow.connect(self._fill_headlines_menu)
+        self.alerts_menu = self.menu.addMenu("Weather Alerts")
+        self.alerts_menu.aboutToShow.connect(self._fill_alerts_menu)
         self.menu.addAction("Check for Updates…", lambda: self.check_update(manual=True))
         self.menu_banner = None  # the banner that was right-clicked
         self.match_size_action = self.menu.addAction("Make all banners this size", self.match_size)
@@ -2563,6 +2650,12 @@ class Controller(QObject):
         self._news_ready.connect(self._on_news)
         self.news_timer = QTimer(self)
         self.news_timer.timeout.connect(self.get_news)
+        # NWS alerts change quickly in bad weather: check every 5 minutes.
+        self.alerts, self.alerts_url, self._alerts_fetching = [], "https://www.weather.gov/", False
+        self._alerts_ready.connect(self._on_alerts)
+        self.alerts_timer = QTimer(self)
+        self.alerts_timer.timeout.connect(self.get_alerts)
+        self.alerts_timer.start(5 * 60 * 1000)
         # Check GitHub for a newer release shortly after start, then once a day.
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.check_update)
@@ -2628,6 +2721,10 @@ class Controller(QObject):
         if _yes(self._applied["rss"]) and (not old or any(old.get(k) != self._applied[k]
                                                           for k in ("rss", "rss_feeds", "rss_items"))):
             self.get_news()
+        if not old or any(old.get(k) != self._applied[k] for k in ("show_alerts", "location")):
+            if not _yes(self._applied["show_alerts"]):
+                self.alerts = []
+            self.get_alerts()
         if _yes(self._applied["solar"]) and (not old or not _yes(old.get("solar"))
                                              or old.get("location") != self._applied["location"]):
             self.get_solar()
@@ -2895,6 +2992,43 @@ class Controller(QObject):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def get_alerts(self):
+        if self._alerts_fetching or not _yes(self.config.get("show_alerts")):
+            return
+        self._alerts_fetching = True
+        location = self.config.get("location")
+
+        def work():
+            try:
+                result = fetch_alerts(location)
+            except Exception as e:  # keep the last alerts through a brief outage
+                print(f"NWS alerts unavailable: {e!r}", file=sys.stderr)
+                result = None
+            self._alerts_ready.emit(result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_alerts(self, result):
+        self._alerts_fetching = False
+        if result is not None and _yes(self.config.get("show_alerts")):
+            self.alerts, self.alerts_url = result
+        self.changed.emit()
+
+    def open_alerts(self):
+        QDesktopServices.openUrl(QUrl(self.alerts_url))
+
+    def _fill_alerts_menu(self):
+        self.alerts_menu.clear()
+        for a in self.alerts:
+            text = " ".join(x for x in (a["event"], alert_until(a)) if x)
+            self.alerts_menu.addAction(text, self.open_alerts)
+        if not self.alerts:
+            self.alerts_menu.addAction("No active alerts" if _yes(self.config.get("show_alerts"))
+                                       else "Alerts are off (Settings > Weather)").setEnabled(False)
+        else:
+            self.alerts_menu.addSeparator()
+            self.alerts_menu.addAction("Open the NWS page…", self.open_alerts)
+
     def _fill_headlines_menu(self):
         import re
         from html import unescape
@@ -3071,6 +3205,8 @@ class Banner(QWidget):
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         content_layout.addWidget(self.label)
+        self.alert_bar = AlertBar(ctl.open_alerts)  # NWS watches/warnings; hidden when there are none
+        content_layout.addWidget(self.alert_bar)
         self.ticker = Ticker()
         content_layout.addWidget(self.ticker)
         self.news = Ticker(clickable=True)  # RSS headlines, a second scrolling row; click to read
@@ -3307,6 +3443,7 @@ class Banner(QWidget):
             self.ticker.set_speed(c.config.get("ticker_speed").lower())
             html = compose_solar(c.solar_parts, c.config) if c.solar_parts else c.solar_msg
             self.ticker.set_html(html, self.ticker_font(c.font_pt("ticker")))
+        self._show_alerts(c)
         show_news = _yes(c.config.get("rss"))
         if self.news.isVisibleTo(self) != show_news:
             self.news.setVisible(show_news)
@@ -3350,6 +3487,30 @@ class Banner(QWidget):
             {extra}
         </div>
         """)
+
+    def _show_alerts(self, c):
+        alerts = c.alerts if _yes(c.config.get("show_alerts")) else []
+        if alerts:
+            top = alerts[0]
+            _, bg, fg = ALERT_LEVELS.get(top["severity"], ALERT_OTHER)
+            parts = [f"⚠ {top['event'].upper()}", alert_until(top)]
+            if len(alerts) > 1:
+                parts.append(f"+{len(alerts) - 1} more")
+            text = "  ·  ".join(p for p in parts if p)
+            pt = max(8, c.font_pt("weather") - 4)
+            self.alert_bar.setText(text)
+            self.alert_bar.setStyleSheet(f"QLabel {{ background: {bg}; color: {fg}; border: none; border-radius: 6px;"
+                                         f" padding: 2px 10px; font-weight: bold; font-size: {pt}pt; }}")
+            self.alert_bar.setToolTip("\n\n".join(a["headline"] or a["event"] for a in alerts) +
+                                      "\n\nClick for the details from the National Weather Service.")
+            self.alert_bar.setAccessibleName("Weather alert: " + "; ".join(
+                " ".join(x for x in (a["event"], alert_until(a)) if x) for a in alerts))
+        if self.alert_bar.isVisibleTo(self) != bool(alerts):
+            self.alert_bar.setVisible(bool(alerts))
+            if not alerts:
+                self.resize(self.width(), self.minimumSizeHint().height())
+            if self.is_docked:
+                QTimer.singleShot(0, self._redock)
 
     # --- remember where the window was ---
     def restore_geometry(self):

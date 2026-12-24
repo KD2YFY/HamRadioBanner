@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.semantics.Role
@@ -58,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import net.kd2yfy.hamradiobanner.core.Rating
 import net.kd2yfy.hamradiobanner.core.Weather
+import net.kd2yfy.hamradiobanner.core.WeatherAlert
 import net.kd2yfy.hamradiobanner.core.sunText
 import net.kd2yfy.hamradiobanner.core.solarSegments
 import java.time.ZoneId
@@ -102,6 +106,8 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
         }
     }
     var showHeadlines by remember { mutableStateOf(false) }
+    val alerts by vm.alerts.collectAsStateWithLifecycle()
+    var showAlerts by remember { mutableStateOf(false) }
     // Tickers stand still if you turn scrolling off, or if Android's "Remove animations" is on.
     val ctx = LocalContext.current
     val scroll = p.scrollTickers && android.provider.Settings.Global.getFloat(ctx.contentResolver,
@@ -159,6 +165,7 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                 else Text(weatherLine(w, p, s(0.75f)), centred, color = Color.White, fontSize = s(1.3f),
                           fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             }
+            if (p.showAlerts && alerts.isNotEmpty()) AlertBar(alerts, s(0.85f)) { showAlerts = true }
             if (p.showSolar) {
                 val r = solar.data
                 val text = if (r == null) AnnotatedString(solar.message) else solarLine(r, p)
@@ -179,6 +186,32 @@ fun ShackDisplay(vm: MainViewModel, p: Prefs, onSettings: () -> Unit) {
                 Ticker(text, s(0.9f), Modifier.tickerBox(band).clickable(onClickLabel = "show the headlines") { showHeadlines = true }, scroll)
             }
         }
+    }
+
+    if (showAlerts && alerts.isNotEmpty()) {
+        val uri = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { showAlerts = false },
+            confirmButton = { TextButton(onClick = { showAlerts = false }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { runCatching { uri.openUri(vm.alertsUrl) } }) { Text("NWS page") } },
+            title = { Text("Weather alerts") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(alerts) { a ->
+                        Column {
+                            Text(a.event, color = alertColors(a).first, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() })
+                            if (a.until.isNotEmpty()) Text(a.until.replaceFirstChar { it.uppercase() }, color = Color.White, fontSize = 13.sp)
+                            if (a.area.isNotEmpty()) Text(a.area, color = Muted, fontSize = 13.sp)
+                            if (a.description.isNotEmpty()) Text(a.description, color = Color.White, fontSize = 14.sp,
+                                modifier = Modifier.padding(top = 6.dp))
+                            if (a.instruction.isNotEmpty()) Text(a.instruction, color = Amber, fontSize = 14.sp,
+                                modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+            },
+        )
     }
 
     if (showHeadlines) {
@@ -300,4 +333,25 @@ private fun solarLine(r: net.kd2yfy.hamradiobanner.core.SolarReport, p: Prefs) =
             withStyle(SpanStyle(color = if (seg.label) Muted else ratingColor(seg.rating))) { append(seg.text) }
         }
     }
+}
+
+/** Background and text colour for an alert: red for severe and extreme, orange moderate, yellow minor. */
+private fun alertColors(a: WeatherAlert): Pair<Color, Color> = when {
+    a.level >= 3 -> Color(0xFFB91C1C) to Color.White
+    a.level == 2 -> Color(0xFFC2410C) to Color.White
+    else -> Color(0xFFFACC15) to Color(0xFF111111)
+}
+
+/** The most serious active alert as a coloured bar; tap it to read every alert in full. */
+@Composable
+private fun AlertBar(alerts: List<WeatherAlert>, size: TextUnit, onClick: () -> Unit) {
+    val top = alerts.first()
+    val (bg, fg) = alertColors(top)
+    val text = listOf("⚠ ${top.event.uppercase()}", top.until, if (alerts.size > 1) "+${alerts.size - 1} more" else "")
+        .filter { it.isNotEmpty() }.joinToString("  ·  ")
+    Text(text, color = fg, fontSize = size, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2,
+        modifier = Modifier.fillMaxWidth().background(bg, RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "read the alert details", role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics { contentDescription = "Weather alert: " + alerts.joinToString("; ") { "${it.event} ${it.until}".trim() } })
 }

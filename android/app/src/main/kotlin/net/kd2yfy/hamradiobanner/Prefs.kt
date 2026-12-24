@@ -27,6 +27,7 @@ data class Prefs(
     val showConditions: Boolean = true,
     val showHiLo: Boolean = true,
     val show24h: Boolean = false,
+    val showAlerts: Boolean = true,          // National Weather Service alerts for the location (US)
     val showSun: String = "local",           // sunrise/sunset: local (AM/PM), local24, utc or off
     val dayEnd: String = "06:30",
     val stationSource: String = "station",   // see StationSource: station (NWS), model, aprs, synoptic, wu, ambient, ecowitt
@@ -67,6 +68,7 @@ private object K {
     val showHiLo = booleanPreferencesKey("show_hilo")
     val show24h = booleanPreferencesKey("show_24h")
     val showSun = stringPreferencesKey("show_sun")
+    val showAlerts = booleanPreferencesKey("show_alerts")
     val dayEnd = stringPreferencesKey("day_end")
     val stationSource = stringPreferencesKey("wx24_source")
     val station = stringPreferencesKey("station")
@@ -104,6 +106,7 @@ fun Preferences.toPrefs(): Prefs {
         showHiLo = this[K.showHiLo] ?: d.showHiLo,
         show24h = this[K.show24h] ?: d.show24h,
         showSun = this[K.showSun] ?: d.showSun,
+        showAlerts = this[K.showAlerts] ?: d.showAlerts,
         dayEnd = this[K.dayEnd] ?: d.dayEnd,
         stationSource = this[K.stationSource] ?: d.stationSource,
         station = this[K.station] ?: d.station,
@@ -141,6 +144,7 @@ suspend fun Context.savePrefs(p: Prefs) {
         it[K.showHiLo] = p.showHiLo
         it[K.show24h] = p.show24h
         it[K.showSun] = p.showSun
+        it[K.showAlerts] = p.showAlerts
         it[K.dayEnd] = p.dayEnd
         it[K.stationSource] = p.stationSource
         it[K.station] = p.station

@@ -209,3 +209,31 @@ class ReleasesTest {
         assertEquals(listOf("Windows" to "w"), rel[2].desktopDownloads())
     }
 }
+
+class AlertsTest {
+    private val json = """{"features":[
+      {"properties":{"id":"a1","event":"Winter Weather Advisory","severity":"Moderate","status":"Actual","messageType":"Alert",
+        "headline":"Advisory until Dec 25 7AM","areaDesc":"Warren; Washington","ends":"2026-12-25T07:00:00-05:00",
+        "description":"Snow expected.","instruction":"Slow down."}},
+      {"properties":{"id":"a2","event":"Winter Storm Warning","severity":"Severe","status":"Actual","messageType":"Update",
+        "headline":"Warning until Dec 25 6PM","areaDesc":"Warren","ends":null,"expires":"2026-12-25T18:00:00-05:00"}},
+      {"properties":{"id":"a2","event":"Winter Storm Warning","severity":"Severe","status":"Actual"}},
+      {"properties":{"id":"t","event":"Test Message","severity":"Minor","status":"Test"}},
+      {"properties":{"id":"c","event":"Flood Watch","severity":"Moderate","status":"Actual","messageType":"Cancel"}}]}"""
+
+    @Test fun parsesSortsAndFilters() {
+        val a = parseAlerts(json)
+        assertEquals(listOf("Winter Storm Warning", "Winter Weather Advisory"), a.map { it.event })
+        assertEquals("until Fri 6:00p", a[0].until)
+        assertEquals("until Fri 7:00a", a[1].until)
+        assertEquals("Slow down.", a[1].instruction)
+    }
+
+    @Test fun outsideTheUsHasNoAlerts() {
+        val place = Place(51.5, -0.12, "London")
+        assertEquals(emptyList(), fetchAlerts(place, FakeWeb(emptyMap())))
+        val us = Place(43.31, -73.64, "Glens Falls")
+        assertEquals(2, fetchAlerts(us, FakeWeb(mapOf("https://api.weather.gov/alerts/active?point=43.3100,-73.6400" to json))).size)
+        assertEquals("https://forecast.weather.gov/MapClick.php?lat=43.3100&lon=-73.6400", alertsPage(us))
+    }
+}
