@@ -1,6 +1,6 @@
 # Ham Radio Banner
 
-A free, always-on-top desktop banner for your shack. It shows your **callsign**, **UTC and local time**, **live weather**, **solar and band conditions**, and **ham radio news** at a glance. It runs on Windows, macOS and Linux, and there's an Android app for a phone or tablet shack display.
+A free, always-on-top desktop banner for your shack. It shows your **callsign**, **UTC and local time**, **live weather**, **solar and band conditions**, and **ham radio news** at a glance. It runs on Windows and Linux, and there's an Android app for a phone or tablet shack display.
 
 ![Ham Radio Banner: callsign, UTC and local clocks, weather, a solar/propagation ticker and a news ticker](assets/banner.png)
 
@@ -17,7 +17,7 @@ A free, always-on-top desktop banner for your shack. It shows your **callsign**,
 
 | Download | |
 |---|---|
-| **Windows / macOS / Linux** | [Latest release](../../releases/latest): download the zip for your computer, unzip it, and run **HamRadioBanner** |
+| **Windows / Linux** | [Latest release](../../releases/latest): download the zip for your computer, unzip it, and run **HamRadioBanner** |
 | **Linux** | `.deb` (Mint/Ubuntu/Debian), `.rpm` (Fedora) and Arch packages on the [latest release](../../releases/latest) |
 | **Android** | [HamRadioBanner-Android.apk](../../releases/latest/download/HamRadioBanner-Android.apk), or scan the QR code in the desktop app's **Settings → Updates** |
 
@@ -37,17 +37,13 @@ Pick **one** of these options.
 ### Option A: Download the app (easiest, no Python needed)
 
 1. Go to the [**Releases**](../../releases) page.
-2. Download the zip for your computer: `HamRadioBanner-Windows.zip`, `HamRadioBanner-macOS.zip` or `HamRadioBanner-Linux.zip`.
+2. Download the zip for your computer: `HamRadioBanner-Windows.zip` or `HamRadioBanner-Linux.zip`.
 3. Unzip it and double-click **HamRadioBanner**.
 
 No downloads on the Releases page yet? Use Option B for now.
 
 > **Windows:** if SmartScreen says "Windows protected your PC", click **More info → Run anyway**.
-> **Mac (Apple Silicon: M1 and newer):** drag **HamRadioBanner** into your **Applications** folder first, since updates can't replace it while it's in Downloads. The app isn't signed with a paid Apple certificate, so macOS blocks it the first time:
-> 1. Double-click it, and when macOS says it can't be opened, click **Done**.
-> 2. Open **System Settings → Privacy & Security**, scroll down to the message about HamRadioBanner, and click **Open Anyway**.
->
-> If macOS says the app **"is damaged and can't be opened"**, open Terminal and run `xattr -dr com.apple.quarantine /Applications/HamRadioBanner.app`, then open it again. The banner's icon appears in the menu bar at the top right.
+> **Mac:** there's no ready-made Mac app. Mac users can run it with Python using Option B or C below.
 
 ### Linux: install the package (recommended)
 
@@ -260,7 +256,7 @@ First change `__version__` near the top of `banner.py` to the new number (e.g. `
 
 To publish a test build that nobody is offered automatically, use a version with a dash, such as `v1.4.0-beta.1`. It becomes a GitHub pre-release that only people who download it by hand will get.
 
-The **Build apps** GitHub Action builds the Windows, macOS and Linux downloads and puts them on the Releases page. To publish a new version: go to the **Actions** tab, pick **Build apps**, click **Run workflow**, enter a version such as `v1.2.0`, and click the green button. Pushing a version tag does the same:
+The **Build apps** GitHub Action builds the Windows, Linux and Android downloads and puts them on the Releases page. To publish a new version: go to the **Actions** tab, pick **Build apps**, click **Run workflow**, enter a version such as `v1.2.0`, and click the green button. Pushing a version tag does the same:
 
 ```bash
 git tag v1.1.0

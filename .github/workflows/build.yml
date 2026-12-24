@@ -1,4 +1,4 @@
-# Builds ready-to-run apps (no Python needed) for Windows, macOS and Linux
+# Builds ready-to-run apps (no Python needed) for Windows, Linux and Android
 # and publishes them on the Releases page.
 # To make a new release: Actions tab > "Build apps" > "Run workflow" > enter a
 # version like v1.2.0. (Pushing a tag like v1.2.0 does the same thing.)
@@ -27,8 +27,7 @@ jobs:
         include:
           - os: windows-latest
             name: HamRadioBanner-Windows
-          - os: macos-latest
-            name: HamRadioBanner-macOS
+          # No macOS build: Mac isn't a supported platform (Mac users can run it with Python).
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +52,6 @@ jobs:
         run: |
           ICON=icons/icon.png
           [ "$RUNNER_OS" = "Windows" ] && ICON=icons/icon.ico
-          [ "$RUNNER_OS" = "macOS" ] && ICON=icons/icon.icns
           pyinstaller --noconfirm --windowed --onedir --name HamRadioBanner --icon "$ICON" banner.py
       - name: Zip
         shell: bash
@@ -238,7 +236,7 @@ jobs:
           prerelease: ${{ contains(github.ref_type == 'tag' && github.ref_name || inputs.version, '-') }}
           make_latest: ${{ !contains(github.ref_type == 'tag' && github.ref_name || inputs.version, '-') }}
           body: |
-            **Windows / macOS:** download the zip for your computer, unzip it, and run **HamRadioBanner**.
+            **Windows:** download `HamRadioBanner-Windows.zip`, unzip it, and run **HamRadioBanner**.
 
             **Linux:** install the package for your distribution:
             - Mint / Ubuntu / Debian: `hamradiobanner_*_amd64.deb` (double-click, or `sudo apt install ./hamradiobanner_*_amd64.deb`)

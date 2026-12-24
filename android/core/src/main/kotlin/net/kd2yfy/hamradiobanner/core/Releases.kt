@@ -5,10 +5,9 @@ import org.json.JSONArray
 data class Release(val version: String, val date: String, val prerelease: Boolean, val page: String, val apk: String,
                    val assets: Map<String, String> = emptyMap())
 
-/** Downloads for other devices from a release: Windows, macOS, Linux packages. */
+/** Downloads for other devices from a release: Windows and Linux packages. */
 fun Release.desktopDownloads(): List<Pair<String, String>> = listOf(
     "Windows" to { n: String -> n == "HamRadioBanner-Windows.zip" },
-    "macOS" to { n: String -> n == "HamRadioBanner-macOS.zip" },
     "Linux .deb (Mint, Ubuntu, Debian)" to { n: String -> n.endsWith(".deb") },
     "Linux .rpm (Fedora)" to { n: String -> n.endsWith(".rpm") },
     "Arch Linux" to { n: String -> n.endsWith(".pkg.tar.zst") },

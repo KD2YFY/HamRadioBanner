@@ -2207,7 +2207,7 @@ class SettingsDialog(QDialog):
         updates.addRow("Early access:", self.beta_updates)
 
         # Show off the other builds: scan a QR code to put the app on an Android phone, or grab
-        # the Windows / macOS / Linux downloads for another computer.
+        # the Windows / Linux downloads for another computer.
         other = QLabel("<b>Ham Radio Banner on your other devices</b>")
         updates.addRow(other)
         row = QHBoxLayout()
@@ -2240,8 +2240,8 @@ class SettingsDialog(QDialog):
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
         self.platform_buttons = {}
-        for i, (key, label) in enumerate((("windows", "Windows"), ("macos", "macOS"), ("deb", "Linux .deb"),
-                                          ("rpm", "Linux .rpm"), ("arch", "Arch Linux"), ("page", "All downloads"))):
+        for i, (key, label) in enumerate((("windows", "Windows"), ("deb", "Linux .deb"), ("rpm", "Linux .rpm"),
+                                          ("arch", "Arch Linux"), ("page", "All downloads"))):
             btn = QPushButton(label)
             btn.setEnabled(False)
             btn.clicked.connect(lambda _=False, k=key: self._open_download(k))
@@ -2413,7 +2413,6 @@ class SettingsDialog(QDialog):
         pick = lambda test: next((u for n, u in files.items() if test(n)), "")
         self._downloads = {
             "windows": pick(lambda n: n == "HamRadioBanner-Windows.zip"),
-            "macos": pick(lambda n: n == "HamRadioBanner-macOS.zip"),
             "deb": pick(lambda n: n.endswith(".deb")), "rpm": pick(lambda n: n.endswith(".rpm")),
             "arch": pick(lambda n: n.endswith(".pkg.tar.zst")), "page": stable["page"],
         }
