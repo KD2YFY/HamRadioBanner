@@ -342,16 +342,23 @@ private fun alertColors(a: WeatherAlert): Pair<Color, Color> = when {
     else -> Color(0xFFFACC15) to Color(0xFF111111)
 }
 
-/** The most serious active alert as a coloured bar; tap it to read every alert in full. */
+/** Every active alert side by side on one line, each coloured by its severity, most serious first.
+ *  Swipe sideways if they don't all fit; tap for every alert in full. */
 @Composable
 private fun AlertBar(alerts: List<WeatherAlert>, size: TextUnit, onClick: () -> Unit) {
-    val top = alerts.first()
-    val (bg, fg) = alertColors(top)
-    val text = listOf("⚠ ${top.event.uppercase()}", top.until, if (alerts.size > 1) "+${alerts.size - 1} more" else "")
-        .filter { it.isNotEmpty() }.joinToString("  ·  ")
-    Text(text, color = fg, fontSize = size, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2,
-        modifier = Modifier.fillMaxWidth().background(bg, RoundedCornerShape(8.dp))
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
             .clickable(onClickLabel = "read the alert details", role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .semantics { contentDescription = "Weather alert: " + alerts.joinToString("; ") { "${it.event} ${it.until}".trim() } })
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Weather alert: " + alerts.joinToString("; ") { "${it.event} ${it.until}".trim() }
+            },
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        for (a in alerts) {
+            val (bg, fg) = alertColors(a)
+            Text(listOf("⚠ ${a.event.uppercase()}", a.until).filter { it.isNotEmpty() }.joinToString(" "),
+                color = fg, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp))
+        }
+    }
 }

@@ -1159,16 +1159,40 @@ class Ticker(QWidget):
         p.end()
 
 
-class AlertBar(QLabel):
-    """A coloured bar with the most serious NWS alert. Click it to read the details."""
+class AlertBar(QWidget):
+    """Active NWS alerts side by side on one line, each coloured by its severity, most serious
+    first. Click to read the details."""
+    MAX_SHOWN = 4  # past this, a grey "+N more" pill
 
     def __init__(self, on_click):
         super().__init__()
         self.on_click = on_click
         self._press = None
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setObjectName("alertbar")
+        self.setStyleSheet("#alertbar { background: transparent; border: none; }")
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 2, 0, 2)
+        self.row.setSpacing(8)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setVisible(False)
+
+    def set_alerts(self, alerts, pt):
+        while self.row.count():
+            item = self.row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self.row.addStretch(1)
+        pills = [(" ".join(x for x in (f"⚠ {a['event'].upper()}", alert_until(a)) if x),
+                  *ALERT_LEVELS.get(a["severity"], ALERT_OTHER)[1:]) for a in alerts[:self.MAX_SHOWN]]
+        if len(alerts) > self.MAX_SHOWN:
+            pills.append((f"+{len(alerts) - self.MAX_SHOWN} more", "#4b5563", "#ffffff"))
+        for text, bg, fg in pills:
+            pill = QLabel(text)
+            pill.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            pill.setStyleSheet(f"QLabel {{ background: {bg}; color: {fg}; border: none; border-radius: 6px;"
+                               f" padding: 2px 10px; font-weight: bold; font-size: {pt}pt; }}")
+            self.row.addWidget(pill)
+        self.row.addStretch(1)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -3490,16 +3514,11 @@ class Banner(QWidget):
     def _show_alerts(self, c):
         alerts = c.alerts if _yes(c.config.get("show_alerts")) else []
         if alerts:
-            top = alerts[0]
-            _, bg, fg = ALERT_LEVELS.get(top["severity"], ALERT_OTHER)
-            parts = [f"⚠ {top['event'].upper()}", alert_until(top)]
-            if len(alerts) > 1:
-                parts.append(f"+{len(alerts) - 1} more")
-            text = "  ·  ".join(p for p in parts if p)
+            key = [(a["event"], a["severity"], a["ends"]) for a in alerts]
             pt = max(8, c.font_pt("weather") - 4)
-            self.alert_bar.setText(text)
-            self.alert_bar.setStyleSheet(f"QLabel {{ background: {bg}; color: {fg}; border: none; border-radius: 6px;"
-                                         f" padding: 2px 10px; font-weight: bold; font-size: {pt}pt; }}")
+            if (key, pt) != getattr(self, "_alerts_shown", None):  # rebuild only when they change
+                self._alerts_shown = (key, pt)
+                self.alert_bar.set_alerts(alerts, pt)
             self.alert_bar.setToolTip("\n\n".join(a["headline"] or a["event"] for a in alerts) +
                                       "\n\nClick for the details from the National Weather Service.")
             self.alert_bar.setAccessibleName("Weather alert: " + "; ".join(
